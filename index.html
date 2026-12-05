@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+     <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+       <title id="dinamic-title">Catálogo Digital</title>
+    
+    <meta property="og:title" content="Catálogo Digital 📲">
+    <meta property="og:description" content="Mira todos nuestros productos y haz tu pedido por WhatsApp">
+    <meta property="og:url" content="https://tiendanic.pages.dev">
+    <meta property="og:type" content="website">
+       
+ 
+    <link id="favicon" rel="icon" type="image/webp" href="">
+    <link rel="preconnect" href="https://pub-6fe186f163a846ecb4162acbc7dc67a0.r2.dev" crossorigin>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <link rel="stylesheet" href="/style.css">
+
+    <style>
+        .error-box {
+            background: #fff5f5;
+            border: 1px solid #f5c2c7;
+            color: #842029;
+            border-radius: 1rem;
+            padding: 1rem;
+            text-align: center;
+            white-space: pre-line;
+        }
+    </style>
+</head>
+<body>
+    <div id="preview-bar" class="d-none sticky-top bg-dark text-white py-2 px-3 shadow-sm" style="z-index: 1050;">
+        <div class="container d-flex flex-wrap align-items-center justify-content-between gap-2">
+            <span class="small fw-semibold">👀 Vista previa <span class="opacity-75 d-none d-sm-inline">(no se guardan datos)</span></span>
+            <div class="d-flex gap-2">
+                <button type="button" id="pv-btn-editar" class="btn btn-sm btn-outline-light rounded-pill px-3">✏️ Editar</button>
+                <a id="pv-btn-pedir" href="https://wa.me/50581536640" target="_blank" rel="noopener" class="btn btn-sm btn-success rounded-pill px-3 fw-bold">🚀 ¡Quiero mi tienda!</a>
+            </div>
+        </div>
+    </div>
+
+    <div id="preview-builder" class="d-none"></div>
+
+    <div id="store-app">
+    <div id="hero" class="hero"></div>
+    <div class="container text-center mb-4">
+        <h2 class="fw-bold" id="brand-name">Cargando...</h2>
+    </div>
+    
+    <div class="container">
+        <div class="input-group mb-4 shadow-sm rounded-pill overflow-hidden bg-white">
+            <span class="input-group-text border-0 bg-white ps-4">
+                <i class="fas fa-search text-muted"></i>
+            </span>
+            <input
+                type="text"
+                id="search"
+                class="form-control border-0 py-3"
+                placeholder="¿Qué buscas?"
+                oninput="if(window.filtrar) window.filtrar()"
+            >
+        </div>
+
+        <div id="categories" class="d-flex overflow-auto gap-2 mb-4 pb-2" style="scrollbar-width: none;"></div>
+
+        <div id="productos" class="row g-3">
+            <div class="text-center py-5">
+                <div class="spinner-border text-success"></div>
+                <p>Cargando catálogo...</p>
+            </div>
+        </div>
+    </div>
+
+    <div class="modal fade" id="detalleModal" tabindex="-1">
+        <div class="modal-dialog modal-lg modal-dialog-centered">
+            <div class="modal-content p-3 shadow-lg rounded-4 border-0">
+                <div class="row">
+                    <div class="col-md-6 text-center position-relative">
+<button
+        type="button"
+        class="btn-close position-absolute top-0 start-0 m-2"
+        data-bs-dismiss="modal"
+        aria-label="Cerrar">
+    </button>
+                         
+                        <img id="det-img-main" src="" class="img-main-detail mb-3">
+                        <div id="det-thumbs" class="d-flex gap-2 justify-content-center overflow-auto"></div>
+                    </div>
+
+<div class="col-md-6 pt-3 pt-md-0 position-relative">
+
+       <h2 id="det-name" class="fw-bold mb-1"></h2>
+                        <div id="det-code" class="fw-bold small text-muted mb-2"></div>
+                        <h3 id="det-price" class="text-success fw-bold mb-3"></h3>
+                        <div id="det-selector-area" class="mb-3"></div>
+
+                        <div class="bg-light p-3 rounded-4 mb-3">
+                            <h6 class="fw-bold small mb-1">Descripción:</h6>
+                            <p id="det-desc" class="small mb-0 text-secondary" style="white-space: pre-line;"></p>
+                        </div>
+
+                        <button id="det-btn-add" class="btn btn-main w-100 py-3 mt-2 shadow-sm fw-bold">
+                            AGREGAR AL CARRITO
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <a href="#" id="wa-float-btn" class="wa-float" target="_blank">
+        <i class="fab fa-whatsapp"></i>
+    </a>
+
+    <button class="cart-float fw-bold" data-bs-toggle="offcanvas" data-bs-target="#cart">
+        <span class="cart-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24">
+                <circle cx="9" cy="20" r="1.5"></circle>
+                <circle cx="18" cy="20" r="1.5"></circle>
+                <path d="M3 4h2l2.2 10.2a1 1 0 0 0 1 .8h8.9a1 1 0 0 0 1-.8L20 8H7"></path>
+            </svg>
+        </span>
+        <span id="c-count">0</span>
+        <span>|</span>
+        <span id="c-total">C$ 0</span>
+    </button>
+    
+    <div class="offcanvas offcanvas-end rounded-start-4 shadow" id="cart">
+        <div class="offcanvas-header border-bottom">
+            <h5 class="fw-bold mb-0">Mi Pedido</h5>
+            <button type="button" class="btn-close" data-bs-dismiss="offcanvas"></button>
+        </div>
+
+        <div class="offcanvas-body">
+            <div id="cart-list"></div>
+
+            <div class="mt-4 pt-3 border-top text-center">
+                <h3 class="fw-bold mb-3">
+                    Total: <span class="text-success" id="total-val">0</span>
+                </h3>
+                <button class="btn btn-main w-100 py-3 mb-2 fw-bold" onclick="if(window.enviarWhatsApp) window.enviarWhatsApp()">
+                    WHATSAPP
+                </button>
+                <button class="btn btn-link text-danger w-100 btn-sm text-decoration-none" onclick="if(window.vaciarCarrito) window.vaciarCarrito()">
+                    Vaciar
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <div class="container text-center mt-5 mb-3">
+        <div class="social-icons" id="socials"></div>
+    </div>
+    </div>
+
+    <footer class="text-center py-3" style="border-top: 1px solid #eee; background-color: #f9f9f9;">
+        <a href="https://wa.me/50581536640?text=Hola!%20Me%20interesa%20hacer%20crecer%20mi%20emprendimiento"
+           target="_blank"
+           class="d-block small text-decoration-none fw-bold"
+           style="color: var(--p-color); font-size: 0.75rem; letter-spacing: 0.5px;">
+            © Powered by Focuz Design 🚀 Info: 8153-6640
+        </a>
+    </footer>
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="/engine.js"></script>
+
+    <script>
+        function mostrarError(mensaje, titulo) {
+            const brand = document.getElementById("brand-name");
+            if (brand && brand.innerText === "Cargando...") {
+                brand.innerText = titulo || "TiendaNic";
+            }
+            const productos = document.getElementById("productos");
+            if (!productos) return;
+
+            productos.innerHTML = `
+                <div class="col-12">
+                    <div class="error-box shadow-sm">
+                        <h5 class="fw-bold mb-2">${titulo || "No se pudo cargar la tienda"}</h5>
+                        <p class="mb-0">${mensaje}</p>
+                    </div>
+                </div>
+            `;
+        }
+
+        window.mostrarErrorFocuz = mostrarError;
+
+        function obtenerSlugActual() {
+            const path = decodeURIComponent(window.location.pathname).replace(/^\/+|\/+$/g, "").toLowerCase();
+            return path.split("/")[0] || "";
+        }
+
+        async function buscarTiendaYArrancar() {
+            const slugActual = obtenerSlugActual();
+            if (!slugActual) {
+                const s = document.createElement("script");
+                s.src = "/preview.js";
+                s.onload = () => { if (window.iniciarVistaPrevia) window.iniciarVistaPrevia(); };
+                document.body.appendChild(s);
+                return;
+            }
+
+            try {
+                const resp = await fetch(`/api/tienda/${encodeURIComponent(slugActual)}`);
+                const data = await resp.json();
+
+                if (resp.status === 404 || data.error === "not_found") {
+                    mostrarError("🚀 ¡Esta tienda aún no existe! 🛍️ ¡Reclama la tuya y comienza a vender por WhatsApp hoy mismo! Escríbenos al 8153-6640 📲", "Tienda no encontrada");
+                    return;
+                }
+
+                if (resp.status === 403 || data.error === "inactive") {
+                    mostrarError("⚠️ ¡Esta tienda está en mantenimiento!\n🛠️ Volveremos pronto con muchas novedades.\n¡Gracias por visitarnos! ✨", data.nombre || "En mantenimiento");
+                    return;
+                }
+
+                if (!resp.ok || !data.ok) {
+                    mostrarError("No se pudieron cargar los datos de esta tienda. Intentá actualizar la página.");
+                    return;
+                }
+
+                if (typeof window.initFocuz === "function") {
+                    window.initFocuz(data.tienda, data.productos);
+                } else {
+                    mostrarError("El motor de la tienda no respondió. Intentá recargar.");
+                }
+            } catch (err) {
+                console.error("Error cargando tienda:", err);
+                mostrarError("No se pudo conectar con el servidor. Revisá tu conexión e intentá de nuevo.");
+            }
+        }
+
+        if ("serviceWorker" in navigator) {
+            navigator.serviceWorker.register("/sw.js").catch(() => {});
+        }
+        buscarTiendaYArrancar();
+    </script>
+</body>
+</html>
