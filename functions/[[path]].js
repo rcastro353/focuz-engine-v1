@@ -87,33 +87,8 @@ export async function onRequestGet({ request, env, next }) {
       });
     }
 
-    // Visitantes humanos -> inyectar manifest dinámico de la tienda para que /<slug> sea instalable como PWA
-    const resp = await next();
-    const ct = resp.headers.get('Content-Type') || '';
-    if (!ct.includes('text/html')) return resp;
-
-    const tienda = await env.DB.prepare(
-      'SELECT slug, nombre, color_principal, favicon_url, portada_url FROM tiendas WHERE LOWER(slug) = ? LIMIT 1'
-    ).bind(slug).first();
-    if (!tienda) return resp;
-
-    const logo = tienda.favicon_url || tienda.portada_url || '/admin/icon.svg';
-    const color = tienda.color_principal || '#25d366';
-
-    return new HTMLRewriter()
-      .on('head', {
-        element(el) {
-          el.append(
-            `<link rel="manifest" href="/api/manifest/${encodeURIComponent(tienda.slug)}">` +
-            `<link rel="apple-touch-icon" href="${esc(logo)}">` +
-            `<meta name="theme-color" content="${esc(color)}">` +
-            `<meta name="apple-mobile-web-app-capable" content="yes">` +
-            `<meta name="apple-mobile-web-app-title" content="${esc(tienda.nombre)}">`,
-            { html: true }
-          );
-        }
-      })
-      .transform(resp);
+    // Visitantes humanos en catálogo público: entregar sitio estático directo (sin PWA ni consultas extra a D1)
+    return next();
   }
 
   return next();

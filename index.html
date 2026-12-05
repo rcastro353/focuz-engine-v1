@@ -234,7 +234,11 @@
         }
 
         if ("serviceWorker" in navigator) {
-            navigator.serviceWorker.register("/sw.js").catch(() => {});
+            navigator.serviceWorker.getRegistrations().then(regs => {
+                regs.forEach(r => {
+                    if (r.scope === location.origin + "/") r.unregister().catch(() => {});
+                });
+            }).catch(() => {});
         }
         buscarTiendaYArrancar();
     </script>
