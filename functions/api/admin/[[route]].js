@@ -325,10 +325,11 @@ export async function onRequest({ request, params, env }) {
             id: parentId || `${tienda.slug}_p_${crypto.randomUUID().slice(0, 8)}`,
             variante: '',
             precio: precioBase,
-            precio_compra: precioCompraBase,
+            precio_compra: 0,
             precio_descuento: precioDescBase,
             etiqueta: calcularEtiquetaDescuento(precioBase, precioDescBase),
             stock: 0,
+            descripcion,
             imagen_1: img1,
             imagen_2: img2,
             imagen_3: img3
@@ -339,20 +340,25 @@ export async function onRequest({ request, params, env }) {
           const vNom = String(v.variante || '').trim();
           if (!vNom) continue;
           const vPrecio = Number(v.precio || precioBase);
+          const vCompra = tienda.limites.stock ? Number(v.precio_compra ?? precioCompraBase ?? 0) : 0;
           const vDesc = Number(v.precio_descuento ?? precioDescBase);
           const vStock = tienda.limites.stock ? Math.max(0, parseInt(v.stock ?? 0, 10) || 0) : 1;
+          const vDescTxt = String(v.descripcion || '').trim() || descripcion;
           const vImg1 = String(v.imagen_1 || img1 || '').trim();
+          const vImg2 = String(v.imagen_2 || '').trim();
+          const vImg3 = String(v.imagen_3 || '').trim();
           rowsToSave.push({
             id: v.id ? String(v.id) : `${tienda.slug}_${crypto.randomUUID().slice(0, 8)}`,
             variante: vNom,
             precio: vPrecio,
-            precio_compra: precioCompraBase,
+            precio_compra: vCompra,
             precio_descuento: vDesc,
             etiqueta: calcularEtiquetaDescuento(vPrecio, vDesc),
             stock: vStock,
+            descripcion: vDescTxt,
             imagen_1: vImg1,
-            imagen_2: vImg1 === img1 ? img2 : '',
-            imagen_3: vImg1 === img1 ? img3 : ''
+            imagen_2: vImg2,
+            imagen_3: vImg3
           });
         }
         const realVariants = rowsToSave.filter(r => r.variante !== '');
@@ -370,6 +376,7 @@ export async function onRequest({ request, params, env }) {
           precio_descuento: precioDescBase,
           etiqueta: calcularEtiquetaDescuento(precioBase, precioDescBase),
           stock,
+          descripcion,
           imagen_1: img1,
           imagen_2: img2,
           imagen_3: img3
@@ -390,7 +397,7 @@ export async function onRequest({ request, params, env }) {
              WHERE id = ? AND tienda_id = ?`
           ).bind(
             nombre, codigo, r.precio_compra, r.precio, r.precio_descuento,
-            categoria, r.variante, descripcion, r.etiqueta, r.stock,
+            categoria, r.variante, r.descripcion, r.etiqueta, r.stock,
             r.imagen_1, r.imagen_2, r.imagen_3,
             r.id, tienda.id
           ).run();
@@ -401,11 +408,11 @@ export async function onRequest({ request, params, env }) {
              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, (SELECT COALESCE(MAX(orden),0)+1 FROM productos WHERE tienda_id = ?), NULL)`
           ).bind(
             r.id, tienda.id, nombre, codigo, r.precio_compra, r.precio, r.precio_descuento,
-            categoria, r.variante, descripcion, r.etiqueta, r.stock,
+            categoria, r.variante, r.descripcion, r.etiqueta, r.stock,
             r.imagen_1, r.imagen_2, r.imagen_3, tienda.id
           ).run();
 
-          // Registrar gasto inicial automáticamente en Plan 2 y 3 si el producto nuevo entra con stock y precio de compra
+          // Registrar gasto inicial automáticamente en Plan 2 y 3 si el producto/variante nuevo entra con stock y precio de compra
           if (tienda.limites.stock && r.stock > 0 && r.precio_compra > 0) {
             const hoy = new Date().toISOString().slice(0, 10);
             const mid = `${tienda.slug}_init_${crypto.randomUUID().slice(0, 8)}`;

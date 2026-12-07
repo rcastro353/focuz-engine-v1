@@ -483,22 +483,35 @@ body.con-bottom-nav .contenido-principal { padding-bottom: 136px; }
   font-size: 22px; font-weight: 700; display: grid; place-items: center;
 }
 
-/* Variantes en modal producto */
-.var-list { display: flex; flex-direction: column; gap: 8px; margin-top: 6px; }
-.var-row {
-  display: flex; align-items: center; gap: 8px;
-  background: var(--fondo); border: 1px solid var(--borde); border-radius: 12px; padding: 8px;
+/* Variantes en modal producto (3 fotos + venta + compra + stock + descripción) */
+.var-list { display: flex; flex-direction: column; gap: 10px; margin-top: 8px; }
+.var-card {
+  display: flex; flex-direction: column; gap: 8px;
+  background: #fff; border: 1.5px solid var(--borde); border-radius: 14px; padding: 10px;
 }
-.var-thumb-btn {
-  width: 44px; height: 44px; border-radius: 10px; border: 1.5px dashed #cbd5e1;
-  background: #fff; overflow: hidden; flex-shrink: 0; padding: 0;
-  display: grid; place-items: center; color: var(--suave);
+.var-card-head { display: flex; align-items: center; gap: 8px; }
+.var-card-head input { flex: 1; min-height: 38px; padding: 7px 10px; font-size: 14px; font-weight: 700; border: 1.5px solid var(--borde); border-radius: 10px; }
+.var-fotos-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.var-foto-slot {
+  aspect-ratio: 1/1; border: 1.5px dashed #cbd5e1; border-radius: 10px;
+  background: #fafbfc; position: relative; overflow: hidden; cursor: pointer;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  font-size: 11px; color: var(--suave); gap: 2px;
 }
-.var-thumb-btn img { width: 100%; height: 100%; object-fit: cover; }
-.var-fields { flex: 1; display: grid; grid-template-columns: 1.4fr 1fr 0.7fr; gap: 6px; min-width: 0; }
-.var-fields.sin-stock { grid-template-columns: 1.5fr 1fr; }
-.var-fields input { min-height: 36px; padding: 6px 8px; font-size: 13px; border: 1px solid var(--borde); border-radius: 8px; background: #fff; width: 100%; }
-.var-del-btn { width: 28px; height: 28px; border: none; background: transparent; color: var(--peligro); font-size: 20px; line-height: 1; flex-shrink: 0; }
+.var-foto-slot img { width: 100%; height: 100%; object-fit: cover; }
+.var-foto-slot .btn-del-vfoto {
+  position: absolute; top: 3px; right: 3px; width: 20px; height: 20px;
+  border-radius: 50%; border: none; background: rgba(0,0,0,0.68); color: #fff; font-size: 13px; line-height: 1;
+}
+.var-nums-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.var-nums-grid.sin-stock { grid-template-columns: 1fr; }
+.var-mini-campo { display: flex; flex-direction: column; gap: 3px; }
+.var-mini-campo span { font-size: 11px; font-weight: 700; color: var(--suave); }
+.var-mini-campo input, .var-desc-input {
+  width: 100%; min-height: 36px; padding: 6px 8px; font-size: 13px;
+  border: 1px solid var(--borde); border-radius: 9px; background: #fff;
+}
+.var-del-btn { width: 30px; height: 30px; border: none; background: var(--peligro-fondo); color: var(--peligro); border-radius: 8px; font-size: 18px; line-height: 1; flex-shrink: 0; }
 
 /* Categorías en Configuración */
 .cat-mgr-list { display: flex; flex-direction: column; gap: 8px; }

@@ -21,8 +21,9 @@
     seleccionados: new Set(), // stores group keys (product names)
     prodFotos: ['', '', ''],
     editingGroupIds: [],
-    modalVariantes: [], // [{ id, variante, precio, stock, imagen_1 }]
+    modalVariantes: [], // [{ id, variante, precio, precio_compra, stock, descripcion, imagen_1, imagen_2, imagen_3 }]
     varPhotoIndex: 0,
+    varPhotoSlot: 0,
     uploadSlotIndex: 0,
     assetKind: 'logo',
     pagoCapturaUrl: '',
@@ -89,8 +90,18 @@
       $('splashImg').src = splash;
       $('splashImg').classList.remove('oculto');
     }
-    if (tienda?.slug) {
+    const parts = location.pathname.split('/').filter(Boolean);
+    const esAdminGeneralSuper = !parts[1] && state.user?.rol === 'superadmin';
+    if (esAdminGeneralSuper) {
+      $('manifestLink').href = '/admin/manifest.json';
+      $('faviconLink').href = '/admin/icon.svg';
+      $('appleIconLink').href = '/admin/icon.svg';
+    } else if (tienda?.slug) {
       $('manifestLink').href = `/api/manifest/${encodeURIComponent(tienda.slug)}?mode=admin`;
+      if (logo) {
+        $('faviconLink').href = logo;
+        $('appleIconLink').href = logo;
+      }
     }
   }
 
@@ -466,16 +477,42 @@
   function renderVariantesModal() {
     const usaStock = state.tienda?.limites?.stock || state.user?.rol === 'superadmin';
     $('listaVariantesModal').innerHTML = state.modalVariantes.map((v, i) => `
-      <div class="var-row" data-vidx="${i}">
-        <button type="button" class="var-thumb-btn" data-vphoto="${i}" title="Foto de esta variante">
-          ${v.imagen_1 ? `<img src="${esc(v.imagen_1)}" alt="">` : SVG_CAM}
-        </button>
-        <div class="var-fields ${usaStock ? '' : 'sin-stock'}">
-          <input type="text" class="v-nombre" data-vidx="${i}" value="${esc(v.variante)}" placeholder="Ej: Rojo / Estilo 1">
-          <input type="number" class="v-precio" data-vidx="${i}" value="${v.precio ?? ''}" placeholder="Precio" step="any" min="0">
-          ${usaStock ? `<input type="number" class="v-stock" data-vidx="${i}" value="${v.stock ?? 0}" placeholder="Stock" min="0" step="1">` : ''}
+      <div class="var-card" data-vidx="${i}">
+        <div class="var-card-head">
+          <input type="text" class="v-nombre" data-vidx="${i}" value="${esc(v.variante)}" placeholder="Nombre de variante (Ej: Rojo / Talla M)">
+          <button type="button" class="var-del-btn" data-vdel="${i}" aria-label="Quitar">×</button>
         </div>
-        <button type="button" class="var-del-btn" data-vdel="${i}" aria-label="Quitar">×</button>
+        <div class="var-fotos-grid">
+          ${[0, 1, 2].map(s => {
+            const url = v[`imagen_${s + 1}`] || '';
+            if (url) {
+              return `
+                <div class="var-foto-slot" data-vphoto="${i}" data-vslot="${s}">
+                  <img src="${esc(url)}" alt="Foto ${s + 1}">
+                  <button type="button" class="btn-del-vfoto" data-vdelphoto="${i}" data-vslot="${s}" aria-label="Quitar">×</button>
+                </div>
+              `;
+            }
+            return `<div class="var-foto-slot" data-vphoto="${i}" data-vslot="${s}">${SVG_CAM}<span>Foto ${s + 1}</span></div>`;
+          }).join('')}
+        </div>
+        <div class="var-nums-grid ${usaStock ? '' : 'sin-stock'}">
+          <label class="var-mini-campo">
+            <span>Precio venta</span>
+            <input type="number" class="v-precio" data-vidx="${i}" value="${v.precio ?? ''}" placeholder="0" step="any" min="0">
+          </label>
+          ${usaStock ? `
+            <label class="var-mini-campo">
+              <span>Precio compra</span>
+              <input type="number" class="v-compra" data-vidx="${i}" value="${v.precio_compra ?? 0}" placeholder="0" step="any" min="0">
+            </label>
+            <label class="var-mini-campo">
+              <span>Stock</span>
+              <input type="number" class="v-stock" data-vidx="${i}" value="${v.stock ?? 0}" placeholder="0" min="0" step="1">
+            </label>
+          ` : ''}
+        </div>
+        <input type="text" class="var-desc-input v-desc" data-vidx="${i}" value="${esc(v.descripcion || '')}" placeholder="Descripción de esta variante (opcional)">
       </div>
     `).join('');
   }
@@ -499,13 +536,18 @@
     $('wrapVariantes').classList.toggle('oculto', !on);
     const usaStock = state.tienda?.limites?.stock || state.user?.rol === 'superadmin';
     $('wrapProdStock').classList.toggle('oculto', on || !usaStock);
+    $('wrapProdCompra').classList.toggle('oculto', on || !usaStock);
     if (on && !state.modalVariantes.length) {
       state.modalVariantes.push({
         id: '',
         variante: '',
         precio: Number($('prodPrecio').value || 0) || '',
+        precio_compra: Number($('prodPrecioCompra').value || 0),
         stock: Number($('prodStock').value || 1),
-        imagen_1: ''
+        descripcion: '',
+        imagen_1: '',
+        imagen_2: '',
+        imagen_3: ''
       });
       renderVariantesModal();
     }
@@ -519,6 +561,7 @@
     if (grupo) {
       const p = grupo.padre;
       const refP = grupo.comprables[0] || p;
+      const descGeneral = p.descripcion || refP.descripcion || '';
       $('modalTitulo').textContent = 'Editar producto';
       state.editingGroupIds = [...grupo.ids];
       $('prodNombre').value = grupo.nombre || '';
@@ -530,7 +573,7 @@
       $('prodDescuento').value = tieneDesc ? refP.precio_descuento : '';
       $('prodStock').value = refP.stock ?? 0;
       $('prodCodigo').value = p.codigo || refP.codigo || '';
-      $('prodDescripcion').value = p.descripcion || refP.descripcion || '';
+      $('prodDescripcion').value = descGeneral;
       state.prodFotos = [p.imagen_1 || '', p.imagen_2 || '', p.imagen_3 || ''];
       renderCategoryPicker(p.categoria || refP.categoria || '');
 
@@ -540,8 +583,12 @@
             id: r.id,
             variante: r.variante || '',
             precio: r.precio,
+            precio_compra: r.precio_compra ?? 0,
             stock: r.stock,
-            imagen_1: r.imagen_1 || ''
+            descripcion: (r.descripcion && r.descripcion !== descGeneral) ? r.descripcion : '',
+            imagen_1: r.imagen_1 || '',
+            imagen_2: r.imagen_2 || '',
+            imagen_3: r.imagen_3 || ''
           }))
         : [];
       renderVariantesModal();
@@ -1076,8 +1123,12 @@
         id: '',
         variante: '',
         precio: Number($('prodPrecio').value || 0) || '',
+        precio_compra: Number($('prodPrecioCompra').value || 0),
         stock: 1,
-        imagen_1: ''
+        descripcion: '',
+        imagen_1: '',
+        imagen_2: '',
+        imagen_3: ''
       });
       renderVariantesModal();
     });
@@ -1087,10 +1138,23 @@
       if (isNaN(idx) || !state.modalVariantes[idx]) return;
       if (e.target.classList.contains('v-nombre')) state.modalVariantes[idx].variante = e.target.value;
       if (e.target.classList.contains('v-precio')) state.modalVariantes[idx].precio = Number(e.target.value || 0);
+      if (e.target.classList.contains('v-compra')) state.modalVariantes[idx].precio_compra = Number(e.target.value || 0);
       if (e.target.classList.contains('v-stock')) state.modalVariantes[idx].stock = Number(e.target.value || 0);
+      if (e.target.classList.contains('v-desc')) state.modalVariantes[idx].descripcion = e.target.value;
     });
 
     $('listaVariantesModal').addEventListener('click', (e) => {
+      const delPhoto = e.target.closest('[data-vdelphoto]');
+      if (delPhoto) {
+        e.stopPropagation();
+        const idx = Number(delPhoto.dataset.vdelphoto);
+        const slot = Number(delPhoto.dataset.vslot);
+        if (state.modalVariantes[idx]) {
+          state.modalVariantes[idx][`imagen_${slot + 1}`] = '';
+          renderVariantesModal();
+        }
+        return;
+      }
       const del = e.target.closest('[data-vdel]');
       if (del) {
         state.modalVariantes.splice(Number(del.dataset.vdel), 1);
@@ -1099,22 +1163,46 @@
       }
       const photo = e.target.closest('[data-vphoto]');
       if (photo) {
-        state.varPhotoIndex = Number(photo.dataset.vphoto);
-        $('inputFotoVariante').value = '';
-        $('inputFotoVariante').click();
+        const idx = Number(photo.dataset.vphoto);
+        const slot = Number(photo.dataset.vslot || 0);
+        state.varPhotoIndex = idx;
+        state.varPhotoSlot = slot;
+        if (slot === 0) {
+          $('inputFotoVarianteMulti').value = '';
+          $('inputFotoVarianteMulti').click();
+        } else {
+          $('inputFotoVariante').value = '';
+          $('inputFotoVariante').click();
+        }
       }
+    });
+
+    $('inputFotoVarianteMulti').addEventListener('change', async (e) => {
+      const files = Array.from(e.target.files || []).slice(0, 3);
+      if (!files.length) return;
+      const v = state.modalVariantes[state.varPhotoIndex];
+      if (!v) return;
+      toast(`Subiendo ${files.length} foto${files.length > 1 ? 's' : ''} de variante…`);
+      try {
+        for (let i = 0; i < files.length; i++) {
+          const url = await subirImagenR2(files[i], 'producto', 900);
+          v[`imagen_${i + 1}`] = url;
+          renderVariantesModal();
+        }
+        toast(files.length > 1 ? `${files.length} fotos listas` : 'Foto lista');
+      } catch (err) { toast(err.message); }
     });
 
     $('inputFotoVariante').addEventListener('change', async (e) => {
       const file = e.target.files?.[0];
       if (!file) return;
+      const v = state.modalVariantes[state.varPhotoIndex];
+      if (!v) return;
       toast('Subiendo foto de variante…');
       try {
         const url = await subirImagenR2(file, 'producto', 900);
-        if (state.modalVariantes[state.varPhotoIndex]) {
-          state.modalVariantes[state.varPhotoIndex].imagen_1 = url;
-          renderVariantesModal();
-        }
+        v[`imagen_${(state.varPhotoSlot || 0) + 1}`] = url;
+        renderVariantesModal();
         toast('Foto lista');
       } catch (err) { toast(err.message); }
     });
