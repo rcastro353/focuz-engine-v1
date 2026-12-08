@@ -560,3 +560,14 @@ body.con-bottom-nav .contenido-principal { padding-bottom: 136px; }
 }
 .pago-hist-item:last-child { border-bottom: none; }
 
+.banner-pausada {
+  background: var(--peligro-fondo); color: var(--peligro);
+  border-bottom: 1px solid #fecdd3;
+  padding: 10px 14px; font-size: 13px; font-weight: 700;
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+}
+.banner-pausada a {
+  background: #25d366; color: #fff; text-decoration: none;
+  padding: 6px 12px; border-radius: 99px; font-size: 12px; font-weight: 800; white-space: nowrap;
+}
+

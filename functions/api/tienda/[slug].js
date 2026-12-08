@@ -23,10 +23,6 @@ export async function onRequestGet({ params, request, env, waitUntil }) {
       return jsonResponse({ ok: false, error: 'not_found' }, 404, isPing ? 0 : 15);
     }
 
-    if (Number(tienda.activa) !== 1) {
-      return jsonResponse({ ok: false, error: 'inactive', nombre: tienda.nombre }, 403, isPing ? 0 : 15);
-    }
-
     const tiendaOut = {
       slug: tienda.slug,
       nombre_tienda: tienda.nombre,
@@ -41,6 +37,16 @@ export async function onRequestGet({ params, request, env, waitUntil }) {
       tiktok: tienda.tiktok,
       plan: Number(tienda.plan || 1)
     };
+
+    if (Number(tienda.activa) !== 1) {
+      return jsonResponse(
+        isPing
+          ? { ok: false, error: 'inactive', nombre: tienda.nombre, tienda: tiendaOut }
+          : { ok: false, error: 'inactive', nombre: tienda.nombre },
+        403,
+        isPing ? 0 : 15
+      );
+    }
 
     // En ping de salud / carga de marca en /admin/<slug>, no leer toda la tabla productos
     if (isPing) {

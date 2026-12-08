@@ -6,6 +6,7 @@ import {
   normalizePhone,
   hashPassword,
   json,
+  r2KeyFromUrl,
   deleteUnusedR2Urls
 } from '../../_lib/auth.js';
 
@@ -108,7 +109,12 @@ export async function onRequest({ request, params, env }) {
 
     // ==================== BOOTSTRAP ====================
     if (path === 'bootstrap' && method === 'GET') {
-      const reqTid = url.searchParams.get('tienda_id');
+      let reqTid = url.searchParams.get('tienda_id');
+      const reqSlug = String(url.searchParams.get('slug') || '').trim().toLowerCase();
+      if (user.rol === 'superadmin' && !reqTid && reqSlug) {
+        const bySlug = await env.DB.prepare('SELECT id FROM tiendas WHERE LOWER(slug) = ? LIMIT 1').bind(reqSlug).first();
+        if (bySlug) reqTid = String(bySlug.id);
+      }
       const tiendaId = await resolveTiendaId(reqTid);
       await purgeExpiredTrash(tiendaId);
 
@@ -278,10 +284,9 @@ export async function onRequest({ request, params, env }) {
       const contentType = request.headers.get('Content-Type') || 'image/webp';
       const ext = contentType.includes('png') ? 'png' : (contentType.includes('jpeg') || contentType.includes('jpg') ? 'jpg' : 'webp');
       const rand = crypto.randomUUID().slice(0, 10);
-      const subPath = kind === 'pago'
-        ? `pagos/pago-${Date.now()}-${rand}.${ext}`
-        : `${kind}-${Date.now()}-${rand}.${ext}`;
-      const key = `fotos tiendas/${tienda.slug}/${subPath}`;
+      const key = kind === 'pago'
+        ? `pagos-sistema/${tienda.slug}/pago-${Date.now()}-${rand}.${ext}`
+        : `fotos tiendas/${tienda.slug}/${kind}-${Date.now()}-${rand}.${ext}`;
 
       await env.FOTOS.put(key, bytes, {
         httpMetadata: {
@@ -290,9 +295,11 @@ export async function onRequest({ request, params, env }) {
         }
       });
 
-      await env.DB.prepare(
-        `UPDATE tiendas SET r2_bytes_usados = r2_bytes_usados + ? WHERE id = ?`
-      ).bind(size, tienda.id).run();
+      if (kind !== 'pago') {
+        await env.DB.prepare(
+          `UPDATE tiendas SET r2_bytes_usados = r2_bytes_usados + ? WHERE id = ?`
+        ).bind(size, tienda.id).run();
+      }
 
       const base = (env.R2_PUBLIC_URL || 'https://pub-6fe186f163a846ecb4162acbc7dc67a0.r2.dev').replace(/\/+$/, '');
       const encodedKey = key.split('/').map(encodeURIComponent).join('/');
@@ -898,17 +905,28 @@ export async function onRequest({ request, params, env }) {
         const fechaVenc = String(body.fecha_vencimiento ?? existing.fecha_vencimiento ?? '').trim();
         const activa = body.activa === false || Number(body.activa) === 0 ? 0 : 1;
 
+        let newPhone = '';
+        if (body.whatsapp) {
+          newPhone = normalizePhone(body.whatsapp);
+          if (newPhone.length < 8) {
+            return json({ ok: false, error: 'Ingresa un número de WhatsApp válido (mín. 8 dígitos).' }, 400);
+          }
+          const dupPhone = await env.DB.prepare(
+            `SELECT id FROM usuarios WHERE whatsapp = ? AND (tienda_id IS NULL OR tienda_id != ?) LIMIT 1`
+          ).bind(newPhone, tid).first();
+          if (dupPhone) {
+            return json({ ok: false, error: 'Ese número de WhatsApp ya está registrado en otra cuenta.' }, 409);
+          }
+        }
+
         await env.DB.prepare(
           `UPDATE tiendas SET nombre = ?, plan = ?, color_principal = ?, fecha_vencimiento = ?, activa = ? WHERE id = ?`
         ).bind(nombre, plan, color, fechaVenc, activa, tid).run();
 
-        if (body.whatsapp) {
-          const phone = normalizePhone(body.whatsapp);
-          if (phone.length >= 8) {
-            await env.DB.prepare(
-              `UPDATE usuarios SET whatsapp = ?, nombre = ? WHERE tienda_id = ? AND rol = 'dueno'`
-            ).bind(phone, nombre, tid).run();
-          }
+        if (newPhone) {
+          await env.DB.prepare(
+            `UPDATE usuarios SET whatsapp = ?, nombre = ? WHERE tienda_id = ? AND rol = 'dueno'`
+          ).bind(newPhone, nombre, tid).run();
         }
         if (body.password && String(body.password).trim().length >= 4) {
           const newPw = String(body.password).trim();
@@ -959,6 +977,29 @@ export async function onRequest({ request, params, env }) {
 
         await env.DB.prepare('UPDATE tiendas SET fecha_vencimiento = ?, activa = 1 WHERE id = ?').bind(nuevaVenc, tid).run();
         return json({ ok: true, id: pid, fecha_vencimiento: nuevaVenc }, 201);
+      }
+
+      if (path === 'super/pagos/limpiar-foto' && method === 'POST') {
+        const body = await request.json().catch(() => ({}));
+        const key = r2KeyFromUrl(String(body.url || '').trim(), env);
+        if (key && key.startsWith('pagos-sistema/')) {
+          await env.FOTOS.delete(key).catch(() => {});
+        }
+        return json({ ok: true });
+      }
+
+      if (routeParts[1] === 'pagos' && routeParts.length === 3 && method === 'DELETE') {
+        const pid = decodeURIComponent(routeParts[2]);
+        const pago = await env.DB.prepare('SELECT * FROM pagos_suscripcion WHERE id = ? LIMIT 1').bind(pid).first();
+        if (!pago) return json({ ok: false, error: 'Pago no encontrado' }, 404);
+        await env.DB.prepare('DELETE FROM pagos_suscripcion WHERE id = ?').bind(pid).run();
+        if (pago.captura_url) {
+          const key = r2KeyFromUrl(pago.captura_url, env);
+          if (key && (key.startsWith('pagos-sistema/') || key.includes('/pagos/'))) {
+            await env.FOTOS.delete(key).catch(() => {});
+          }
+        }
+        return json({ ok: true });
       }
 
       if (path === 'super/respaldo' && method === 'GET') {

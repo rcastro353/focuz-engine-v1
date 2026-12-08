@@ -299,9 +299,11 @@
   }
 
   // --- CARGA PRINCIPAL ---
-  async function cargarBootstrap(tiendaIdOverride = null) {
+  async function cargarBootstrap(tiendaIdOverride = null, slugOverride = null) {
     const tid = tiendaIdOverride || state.activeTiendaId || '';
-    const q = tid ? `?tienda_id=${encodeURIComponent(tid)}` : '';
+    let q = '';
+    if (tid) q = `?tienda_id=${encodeURIComponent(tid)}`;
+    else if (slugOverride) q = `?slug=${encodeURIComponent(slugOverride)}`;
     const data = await api(`/api/admin/bootstrap${q}`);
     state.user = data.user;
     state.tienda = data.tienda;
@@ -334,6 +336,14 @@
     }
 
     if (t) {
+      const pausada = Number(t.activa) !== 1;
+      if ($('bannerPausada')) {
+        $('bannerPausada').classList.toggle('oculto', !pausada);
+        if (pausada && $('btnRenovarPausada')) {
+          const msgRen = `Hola! Mi tienda "${t.nombre}" aparece pausada y quiero reactivarla.`;
+          $('btnRenovarPausada').href = `https://wa.me/50581536640?text=${encodeURIComponent(msgRen)}`;
+        }
+      }
       $('drawerNombreTienda').textContent = t.nombre;
       $('statHoy').textContent = Number(t.visitas_hoy || 0);
       $('statTotal').textContent = Number(t.visitas_totales || 0);
@@ -486,7 +496,7 @@
 
   // --- VARIANTES EN MODAL PRODUCTO ---
   function renderVariantesModal() {
-    const usaStock = state.tienda?.limites?.stock || state.user?.rol === 'superadmin';
+    const usaStock = !!state.tienda?.limites?.stock;
     $('listaVariantesModal').innerHTML = state.modalVariantes.map((v, i) => `
       <div class="var-card" data-vidx="${i}">
         <div class="var-card-head">
@@ -552,7 +562,7 @@
 
   function toggleModoVariantes(on) {
     $('wrapVariantes').classList.toggle('oculto', !on);
-    const usaStock = state.tienda?.limites?.stock || state.user?.rol === 'superadmin';
+    const usaStock = !!state.tienda?.limites?.stock;
     $('wrapProdStock').classList.toggle('oculto', on || !usaStock);
     $('wrapProdCompra').classList.toggle('oculto', on || !usaStock);
     if (on && !state.modalVariantes.length) {
@@ -576,7 +586,7 @@
   }
 
   function abrirModalProducto(grupo = null) {
-    const usaStock = state.tienda?.limites?.stock || state.user?.rol === 'superadmin';
+    const usaStock = !!state.tienda?.limites?.stock;
     $('wrapProdCompra').classList.toggle('oculto', !usaStock);
     $('formError').classList.add('oculto');
 
@@ -810,12 +820,20 @@
 
     const box = $('cfgSuscripcionBox');
     if (t.fecha_vencimiento) {
-      const diff = Math.ceil((new Date(t.fecha_vencimiento + 'T00:00:00') - new Date()) / 86400000);
+      const hoy = new Date();
+      hoy.setHours(0, 0, 0, 0);
+      const venc = new Date(t.fecha_vencimiento + 'T00:00:00');
+      const diff = Math.round((venc - hoy) / 86400000);
       box.classList.remove('oculto');
       box.classList.toggle('vencida', diff <= 0);
-      box.textContent = diff > 0
-        ? `Te quedan ${diff} días de suscripción (vence: ${t.fecha_vencimiento})`
-        : `Tu suscripción venció hace ${Math.abs(diff)} días (${t.fecha_vencimiento})`;
+      if (diff > 0) {
+        box.textContent = `Te quedan ${diff} día${diff === 1 ? '' : 's'} de suscripción (vence: ${t.fecha_vencimiento})`;
+      } else if (diff === 0) {
+        box.textContent = `Tu suscripción vence hoy (${t.fecha_vencimiento})`;
+      } else {
+        const d = Math.abs(diff);
+        box.textContent = `Tu suscripción venció hace ${d} día${d === 1 ? '' : 's'} (${t.fecha_vencimiento})`;
+      }
     } else {
       box.classList.add('oculto');
     }
@@ -893,11 +911,28 @@
       $('boxPassActual').classList.add('oculto');
       $('labelTiendaPass').textContent = 'Contraseña de acceso *';
       $('tiendaPlan').value = '1';
+      const venc30 = new Date();
+      venc30.setDate(venc30.getDate() + 30);
+      $('tiendaVencimiento').value = venc30.toISOString().slice(0, 10);
       $('tiendaColor').value = '#25d366';
       $('tiendaActiva').checked = true;
       $('campoTiendaActiva').classList.add('oculto');
     }
     $('modalTienda').classList.remove('oculto');
+  }
+
+  async function cerrarModalPago(limpiarFoto = false) {
+    if (limpiarFoto && state.pagoCapturaUrl) {
+      const urlToClean = state.pagoCapturaUrl;
+      state.pagoCapturaUrl = '';
+      fetch('/api/admin/super/pagos/limpiar-foto', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url: urlToClean })
+      }).catch(() => {});
+    }
+    $('modalPago').classList.add('oculto');
   }
 
   async function abrirModalPago(tienda) {
@@ -924,7 +959,10 @@
               <strong>${fmtMoney(pg.monto)}</strong> · +${pg.dias_sumados || (pg.meses_cubiertos * 30)} días
               <div class="etiqueta-suave">${esc(pg.fecha_pago)}${pg.banco ? ' · ' + esc(pg.banco) : ''}${pg.notas ? ' · ' + esc(pg.notas) : ''}</div>
             </div>
-            ${pg.captura_url ? `<a href="${esc(pg.captura_url)}" target="_blank" rel="noopener" class="btn-secundario btn-compacto" style="text-decoration:none;">Ver foto</a>` : ''}
+            <div style="display:flex;align-items:center;gap:6px;">
+              ${pg.captura_url ? `<a href="${esc(pg.captura_url)}" target="_blank" rel="noopener" class="btn-secundario btn-compacto" style="text-decoration:none;">Ver foto</a>` : ''}
+              <button type="button" class="btn-ico-fila btn-del-pago" data-pid="${esc(pg.id)}" title="Eliminar pago">${SVG_TRASH}</button>
+            </div>
           </div>
         `).join('');
       }
@@ -978,7 +1016,9 @@
           body: JSON.stringify({ whatsapp: $('loginWhatsapp').value, password: $('loginPassword').value })
         });
         mostrarSplash();
-        await cargarBootstrap();
+        const parts = location.pathname.split('/').filter(Boolean);
+        const slugUrl = (parts[0] === 'admin' && parts[1]) ? parts[1] : null;
+        await cargarBootstrap(null, slugUrl);
       } catch (err) {
         $('loginError').textContent = err.message;
         $('loginError').classList.remove('oculto');
@@ -999,8 +1039,10 @@
         const res = await api('/api/auth/check-whatsapp', { method: 'POST', body: JSON.stringify({ whatsapp: wpp }) });
         if (res.exists) {
           const txt = `Hola! Olvidé la contraseña de mi tienda ${res.tienda_nombre || ''} (WhatsApp: ${wpp}). ¿Me ayudas a reiniciarla?`;
-          window.open(`https://wa.me/50581536640?text=${encodeURIComponent(txt)}`, '_blank');
+          const waUrl = `https://wa.me/50581536640?text=${encodeURIComponent(txt)}`;
           $('modalOlvide').classList.add('oculto');
+          const win = window.open(waUrl, '_blank');
+          if (!win || win.closed) window.location.href = waUrl;
         } else { $('olvideNoEncontrado').classList.remove('oculto'); }
       } catch { $('olvideNoEncontrado').classList.remove('oculto'); }
     });
@@ -1614,7 +1656,7 @@
     // Super Admin
     $('btnNuevaTienda').addEventListener('click', () => abrirModalTienda(null));
     $('btnCerrarModalTienda').addEventListener('click', () => $('modalTienda').classList.add('oculto'));
-    $('btnCerrarModalPago').addEventListener('click', () => $('modalPago').classList.add('oculto'));
+    $('btnCerrarModalPago').addEventListener('click', () => cerrarModalPago(true));
     $('btnDescargarRespaldo').addEventListener('click', () => { window.location.href = '/api/admin/super/respaldo'; });
 
     $('listaTiendasSuper').addEventListener('click', async (e) => {
@@ -1673,7 +1715,7 @@
       } finally { $('btnGuardarTienda').disabled = false; }
     });
 
-    // Comprobante de pago en R2 de esa tienda
+    // Comprobante de pago en R2 (aparte del cupo del cliente)
     $('pagoCapturaBox').addEventListener('click', () => {
       $('inputPagoCaptura').value = '';
       $('inputPagoCaptura').click();
@@ -1683,13 +1725,33 @@
       if (!file) return;
       toast('Subiendo comprobante…');
       try {
+        const prevUrl = state.pagoCapturaUrl;
         const tid = Number($('pagoTiendaId').value);
         const url = await subirImagenR2(file, 'pago', 1000, tid);
         state.pagoCapturaUrl = url;
         $('pagoCapturaPrev').src = url;
         $('pagoCapturaPrev').classList.remove('oculto');
         $('pagoCapturaPh').classList.add('oculto');
+        if (prevUrl) {
+          fetch('/api/admin/super/pagos/limpiar-foto', {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ url: prevUrl })
+          }).catch(() => {});
+        }
         toast('Comprobante listo');
+      } catch (err) { toast(err.message); }
+    });
+
+    $('pagoHistorialList').addEventListener('click', async (e) => {
+      const btn = e.target.closest('.btn-del-pago');
+      if (!btn || !confirm('¿Eliminar este registro de pago? (Si hace falta, ajusta la fecha de vencimiento en Editar tienda).')) return;
+      try {
+        await api(`/api/admin/super/pagos/${encodeURIComponent(btn.dataset.pid)}`, { method: 'DELETE' });
+        const t = state.tiendasSuper.find(x => x.id === Number($('pagoTiendaId').value));
+        if (t) await abrirModalPago(t);
+        toast('Pago eliminado');
       } catch (err) { toast(err.message); }
     });
 
@@ -1709,7 +1771,8 @@
             captura_url: state.pagoCapturaUrl
           })
         });
-        $('modalPago').classList.add('oculto');
+        state.pagoCapturaUrl = '';
+        cerrarModalPago(false);
         await cargarBootstrap();
         toast('Pago guardado y días sumados');
       } catch (err) { toast(err.message); }
@@ -1736,11 +1799,12 @@
     bindEvents();
 
     const parts = location.pathname.split('/').filter(Boolean);
-    if (parts[0] === 'admin' && parts[1]) {
+    const slugUrl = (parts[0] === 'admin' && parts[1]) ? parts[1] : null;
+    if (slugUrl) {
       try {
-        const res = await fetch(`/api/tienda/${encodeURIComponent(parts[1])}?ping=1`);
+        const res = await fetch(`/api/tienda/${encodeURIComponent(slugUrl)}?ping=1`);
         const d = await res.json();
-        if (d.ok && d.tienda) {
+        if (d.tienda) {
           aplicarMarca({
             slug: d.tienda.slug,
             color_principal: d.tienda.color_principal,
@@ -1753,7 +1817,7 @@
     }
 
     try {
-      await cargarBootstrap();
+      await cargarBootstrap(null, slugUrl);
     } catch {
       mostrarLogin();
     }
