@@ -33,6 +33,9 @@
                     ctx.drawImage(img, 0, 0, w, h);
                     let dataUrl = canvas.toDataURL("image/webp", 0.78);
                     if (!dataUrl.startsWith("data:image/webp")) {
+                        ctx.fillStyle = "#ffffff";
+                        ctx.fillRect(0, 0, w, h);
+                        ctx.drawImage(img, 0, 0, w, h);
                         dataUrl = canvas.toDataURL("image/jpeg", 0.78);
                     }
                     resolve(dataUrl);
@@ -51,7 +54,7 @@
                     <div id="${idThumb}-empty" class="pv-photo-empty">
                         <i class="fas fa-camera fa-lg mb-1"></i>
                         <div class="small fw-semibold">${label}${obligatorio ? ' *' : ''}</div>
-                        <div style="font-size:11px;opacity:.7">Toca para subir</div>
+                        <div style="font-size:11px;opacity:.7">${obligatorio ? 'Toca para subir' : 'Opcional'}</div>
                     </div>
                 </label>
                 <input type="file" id="${idInput}" accept="image/*" class="d-none">
@@ -66,7 +69,7 @@
                 <div class="card-body p-3 p-md-4">
                     <div class="d-flex justify-content-between align-items-center mb-3">
                         <h6 class="fw-bold mb-0">🛍️ Producto ${num}${req}</h6>
-                        ${obligatorio ? '<span class="badge bg-light text-dark border">2 fotos obligatorias</span>' : '<button type="button" class="btn btn-sm btn-outline-danger rounded-pill" id="pv-quitar-p3">Quitar</button>'}
+                        ${obligatorio ? '<span class="badge bg-light text-dark border">1 foto obligatoria</span>' : '<button type="button" class="btn btn-sm btn-outline-danger rounded-pill" id="pv-quitar-p3">Quitar</button>'}
                     </div>
                     <div class="row g-2 mb-3">
                         <div class="col-8">
@@ -88,7 +91,7 @@
                     </div>
                     <div class="row g-2">
                         ${bloqueFoto(`pv-p${num}-f1`, `pv-p${num}-t1`, "Foto 1", obligatorio)}
-                        ${bloqueFoto(`pv-p${num}-f2`, `pv-p${num}-t2`, "Foto 2", obligatorio)}
+                        ${bloqueFoto(`pv-p${num}-f2`, `pv-p${num}-t2`, "Foto 2", false)}
                     </div>
                 </div>
             </div>
@@ -282,7 +285,7 @@
                 if (obligatorio) {
                     if (!pNom) { mostrarAviso(`Escribe el nombre del Producto ${num}.`); return null; }
                     if (isNaN(pPre) || pPre <= 0) { mostrarAviso(`Escribe un precio válido para el Producto ${num}.`); return null; }
-                    if (!fotosObj.f1 || !fotosObj.f2) { mostrarAviso(`Sube las 2 fotos obligatorias del Producto ${num}.`); return null; }
+                    if (!fotosObj.f1 && !fotosObj.f2) { mostrarAviso(`Sube al menos 1 foto para el Producto ${num}.`); return null; }
                 } else {
                     if (!pNom && isNaN(pPre) && !fotosObj.f1 && !fotosObj.f2) return "skip";
                     if (!pNom) { mostrarAviso("Escribe el nombre del Producto 3 o dale a Quitar."); return null; }
@@ -317,6 +320,15 @@
                 const prod3 = leerProd(3, state.p3, false);
                 if (!prod3) return;
                 if (prod3 !== "skip") productos.push(prod3);
+            }
+
+            const nombresSet = new Set();
+            for (const p of productos) {
+                const k = p.nombre.trim().toLowerCase();
+                if (nombresSet.has(k)) {
+                    return mostrarAviso(`Pusiste el mismo nombre "${p.nombre}" en dos productos. Usa un nombre distinto para cada uno.`);
+                }
+                nombresSet.add(k);
             }
 
             const tienda = {

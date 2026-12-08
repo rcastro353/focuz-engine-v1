@@ -16,7 +16,7 @@
     <link rel="preconnect" href="https://pub-6fe186f163a846ecb4162acbc7dc67a0.r2.dev" crossorigin>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
-    <link rel="stylesheet" href="/style.css">
+    <link rel="stylesheet" href="/style.css?v=9">
 
     <style>
         .error-box {
@@ -50,7 +50,7 @@
     </div>
     
     <div class="container">
-        <div class="input-group mb-4 shadow-sm rounded-pill overflow-hidden bg-white">
+        <div id="search-wrap" class="input-group mb-4 shadow-sm rounded-pill overflow-hidden bg-white">
             <span class="input-group-text border-0 bg-white ps-4">
                 <i class="fas fa-search text-muted"></i>
             </span>
@@ -114,7 +114,7 @@
         <i class="fab fa-whatsapp"></i>
     </a>
 
-    <button class="cart-float fw-bold" data-bs-toggle="offcanvas" data-bs-target="#cart">
+    <button id="cart-float-btn" class="cart-float fw-bold" data-bs-toggle="offcanvas" data-bs-target="#cart">
         <span class="cart-icon" aria-hidden="true">
             <svg viewBox="0 0 24 24">
                 <circle cx="9" cy="20" r="1.5"></circle>
@@ -165,25 +165,37 @@
     </footer>
 
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
-    <script src="/engine.js"></script>
+    <script src="/engine.js?v=9"></script>
 
     <script>
         function mostrarError(mensaje, titulo) {
+            ["hero", "search-wrap", "categories", "wa-float-btn", "cart-float-btn", "socials"].forEach(id => {
+                const el = document.getElementById(id);
+                if (el) el.classList.add("d-none");
+            });
             const brand = document.getElementById("brand-name");
-            if (brand && brand.innerText === "Cargando...") {
-                brand.innerText = titulo || "TiendaNic";
+            if (brand) {
+                brand.classList.add("mt-5");
+                brand.textContent = titulo || "TiendaNic";
             }
             const productos = document.getElementById("productos");
             if (!productos) return;
 
-            productos.innerHTML = `
-                <div class="col-12">
-                    <div class="error-box shadow-sm">
-                        <h5 class="fw-bold mb-2">${titulo || "No se pudo cargar la tienda"}</h5>
-                        <p class="mb-0">${mensaje}</p>
-                    </div>
-                </div>
-            `;
+            productos.innerHTML = "";
+            const col = document.createElement("div");
+            col.className = "col-12";
+            const box = document.createElement("div");
+            box.className = "error-box shadow-sm";
+            const h5 = document.createElement("h5");
+            h5.className = "fw-bold mb-2";
+            h5.textContent = titulo || "No se pudo cargar la tienda";
+            const p = document.createElement("p");
+            p.className = "mb-0";
+            p.textContent = mensaje || "";
+            box.appendChild(h5);
+            box.appendChild(p);
+            col.appendChild(box);
+            productos.appendChild(col);
         }
 
         window.mostrarErrorFocuz = mostrarError;
@@ -197,7 +209,7 @@
             const slugActual = obtenerSlugActual();
             if (!slugActual) {
                 const s = document.createElement("script");
-                s.src = "/preview.js";
+                s.src = "/preview.js?v=9";
                 s.onload = () => { if (window.iniciarVistaPrevia) window.iniciarVistaPrevia(); };
                 document.body.appendChild(s);
                 return;

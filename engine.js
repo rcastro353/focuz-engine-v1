@@ -149,11 +149,23 @@ window.getFotosProducto = function(p) {
         .filter(f => f && String(f).trim() !== "");
 };
 
+window.seleccionarThumb = function(el, url) {
+    const imgMain = document.getElementById('det-img-main');
+    if (imgMain) imgMain.src = url;
+    document.querySelectorAll('#det-thumbs .thumb-img').forEach(t => t.classList.remove('active'));
+    if (el) el.classList.add('active');
+};
+
 window.renderThumbs = function(fotos) {
     const thumbs = document.getElementById('det-thumbs');
     if (!thumbs) return;
-    thumbs.innerHTML = (fotos || []).map(f =>
-        `<img src="${window.escapeHtml(f)}" class="thumb-img" loading="lazy" decoding="async" onclick="document.getElementById('det-img-main').src='${window.escapeJsStr(f)}'">`
+    const lista = fotos || [];
+    if (lista.length <= 1) {
+        thumbs.innerHTML = '';
+        return;
+    }
+    thumbs.innerHTML = lista.map((f, idx) =>
+        `<img src="${window.escapeHtml(f)}" class="thumb-img ${idx === 0 ? 'active' : ''}" loading="lazy" decoding="async" onclick="window.seleccionarThumb(this, '${window.escapeJsStr(f)}')">`
     ).join('');
 };
 
@@ -238,10 +250,15 @@ window.initFocuz = function(tienda, productosRows) {
     document.title = nombreTienda;
 
     const waFloatBtn = document.getElementById('wa-float-btn');
-    if (waFloatBtn && window.config.celular) {
-        const num = window.normalizarWhatsApp(window.config.celular);
-        const msg = window.config.mensaje_base || "¡Hola! Tengo una consulta.";
-        waFloatBtn.href = `https://wa.me/${num}?text=${encodeURIComponent(msg)}`;
+    if (waFloatBtn) {
+        const num = window.normalizarWhatsApp(window.config.celular || "");
+        if (num) {
+            const msg = window.config.mensaje_base || "¡Hola! Tengo una consulta.";
+            waFloatBtn.href = `https://wa.me/${num}?text=${encodeURIComponent(msg)}`;
+            waFloatBtn.classList.remove('d-none');
+        } else {
+            waFloatBtn.classList.add('d-none');
+        }
     }
     if (document.getElementById('brand-name')) {
         document.getElementById('brand-name').innerText = nombreTienda;
@@ -249,8 +266,17 @@ window.initFocuz = function(tienda, productosRows) {
     if (document.getElementById('dinamic-title')) {
         document.getElementById('dinamic-title').innerText = nombreTienda;
     }
-    if (document.getElementById('hero') && window.config.portada) {
-        document.getElementById('hero').style.backgroundImage = `url('${window.config.portada}')`;
+    const heroEl = document.getElementById('hero');
+    if (heroEl) {
+        if (window.config.portada) {
+            heroEl.style.backgroundImage = `url('${window.config.portada}')`;
+            heroEl.innerHTML = '';
+        } else if (window.config.slug !== 'vista-previa') {
+            heroEl.style.backgroundImage = `linear-gradient(135deg, ${colorPrincipal}, ${colorPrincipal}bb)`;
+            heroEl.innerHTML = window.config.favicon
+                ? `<div class="hero-fallback-wrap"><img src="${window.escapeHtml(window.config.favicon)}" class="hero-fallback-logo" alt="${window.escapeHtml(nombreTienda)}"></div>`
+                : `<div class="hero-fallback-wrap"><div class="text-center" style="color:var(--text-on-primary)"><i class="fas fa-store fa-3x" style="opacity:.9"></i></div></div>`;
+        }
     }
     if (document.getElementById('favicon') && window.config.favicon) {
         document.getElementById('favicon').href = window.config.favicon;
@@ -448,8 +474,12 @@ window.verDetalle = function(nombreOKey) {
         variantesComprables.forEach(v => {
             const agotadoVar = window.usaControlStock() && Number(v._stock || 0) <= 0;
             const agotadoTxt = agotadoVar ? " (Agotado)" : "";
+            const tieneDescVar = Number(v._precioDescuento || 0) > 0 && Number(v._precioDescuento) < Number(v._precioNormal || 0);
+            const precioTxt = tieneDescVar
+                ? `${window.formatearMoneda(v._precioFinal)} (antes ${window.formatearMoneda(v._precioNormal)})`
+                : window.formatearMoneda(v._precioFinal);
             htmlSelector += `<option value="${window.escapeHtml(v.id)}" ${agotadoVar ? 'disabled' : ''}>
-                ${window.escapeHtml(window.getNombreVariante(v))} - ${window.formatearMoneda(v._precioFinal)}${agotadoTxt}
+                ${window.escapeHtml(window.getNombreVariante(v))} - ${precioTxt}${agotadoTxt}
             </option>`;
         });
 
@@ -459,8 +489,15 @@ window.verDetalle = function(nombreOKey) {
     document.getElementById('det-selector-area').innerHTML = htmlSelector;
 
     const btn = document.getElementById('det-btn-add');
+    if (btn) {
+        clearTimeout(btn._listoTimer);
+        btn.dataset.flash = '';
+        btn.classList.remove('btn-success');
+        btn.classList.add('btn-main');
+    }
 
     if (productoConOpciones) {
+        btn.setAttribute('data-single-pid', '');
         btn.disabled = true;
         btn.innerText = "SELECCIONA UNA OPCIÓN";
         btn.onclick = null;
@@ -469,12 +506,13 @@ window.verDetalle = function(nombreOKey) {
         const agotado = window.usaControlStock() && Number(p._stock || 0) <= 0;
         const puedeAgregar = window.puedeAgregarMas(p.id);
 
+        btn.setAttribute('data-single-pid', String(p.id));
         btn.disabled = agotado || !puedeAgregar;
         btn.innerText = agotado ? "AGOTADO" : (!puedeAgregar ? "LÍMITE ALCANZADO" : "AGREGAR AL CARRITO");
         btn.onclick = () => window.addAlCarrito(p.id);
     }
 
-    new bootstrap.Modal(document.getElementById('detalleModal')).show();
+    bootstrap.Modal.getOrCreateInstance(document.getElementById('detalleModal')).show();
 };
 
 window.updateVariantDetail = function(select) {
@@ -487,6 +525,11 @@ window.updateVariantDetail = function(select) {
     });
 
     const btn = document.getElementById('det-btn-add');
+    clearTimeout(btn._listoTimer);
+    btn.dataset.flash = '';
+    btn.classList.remove('btn-success');
+    btn.classList.add('btn-main');
+
     const agotado = window.usaControlStock() && Number(p._stock || 0) <= 0;
     const puedeAgregar = window.puedeAgregarMas(p.id);
 
@@ -530,14 +573,17 @@ window.addAlCarrito = function(id) {
         ? document.getElementById('det-btn-add')
         : document.getElementById(`btn-main-${id}`);
 
-    if (btnAction && btnAction.classList.contains('btn-main')) {
-        const txtOriginal = btnAction.innerText;
+    if (btnAction) {
+        clearTimeout(btnAction._listoTimer);
+        btnAction.dataset.flash = '1';
         btnAction.innerText = "¡LISTO! ✅";
-        btnAction.classList.replace('btn-main', 'btn-success');
+        btnAction.classList.remove('btn-main');
+        btnAction.classList.add('btn-success');
 
-        setTimeout(() => {
-            btnAction.innerText = txtOriginal;
-            btnAction.classList.replace('btn-success', 'btn-main');
+        btnAction._listoTimer = setTimeout(() => {
+            btnAction.dataset.flash = '';
+            btnAction.classList.remove('btn-success');
+            btnAction.classList.add('btn-main');
             window.refrescarBotonesSegunStock();
         }, 700);
     }
@@ -571,32 +617,36 @@ window.actualizarCarrito = function() {
     const cartList = document.getElementById('cart-list');
     if (!cartList) return;
 
-    cartList.innerHTML = window.carrito.map((i, idx) => {
-        const limiteAlcanzado = window.usaControlStock() && Number(i.cant) >= Number(i.stock || 0);
+    if (!window.carrito.length) {
+        cartList.innerHTML = `<div class="text-center text-muted py-4 small">Tu pedido está vacío.<br>Agregá productos del catálogo para pedir por WhatsApp.</div>`;
+    } else {
+        cartList.innerHTML = window.carrito.map((i, idx) => {
+            const limiteAlcanzado = window.usaControlStock() && Number(i.cant) >= Number(i.stock || 0);
 
-        return `
-            <div class="d-flex align-items-center mb-3">
-                <img src="${window.escapeHtml(i.f)}" loading="lazy" decoding="async" style="width:50px;height:50px;object-fit:cover" class="me-3 rounded">
-                <div class="flex-grow-1">
-                    <h6 class="mb-0 small">${window.escapeHtml(i.n)}</h6>
-                    ${i.v ? `<small class="d-block text-muted">${window.escapeHtml(i.v)}</small>` : ""}
-                    <small>${window.formatearMoneda(i.p)} c/u</small>
-                </div>
-
-                <div class="text-end ms-2">
-                    <div class="fw-bold small mb-2">${window.formatearMoneda(i.p * i.cant)}</div>
-                    <div class="d-flex align-items-center gap-1 justify-content-end">
-                        <button class="btn btn-sm btn-outline-secondary rounded-pill px-2" onclick="window.cambiarCant(${idx}, -1)">−</button>
-                        <button class="btn btn-sm text-danger px-2" onclick="window.borrarItem(${idx})">
-                            <i class="fas fa-trash-alt"></i>
-                        </button>
-                        <button class="btn btn-sm btn-outline-secondary rounded-pill px-2" onclick="window.cambiarCant(${idx}, 1)" ${limiteAlcanzado ? 'disabled' : ''}>+</button>
+            return `
+                <div class="d-flex align-items-center mb-3">
+                    <img src="${window.escapeHtml(i.f)}" loading="lazy" decoding="async" style="width:50px;height:50px;object-fit:cover" class="me-3 rounded">
+                    <div class="flex-grow-1">
+                        <h6 class="mb-0 small">${window.escapeHtml(i.n)}</h6>
+                        ${i.v ? `<small class="d-block text-muted">${window.escapeHtml(i.v)}</small>` : ""}
+                        <small>${window.formatearMoneda(i.p)} c/u</small>
                     </div>
-                    <div class="small fw-bold mt-1">${i.cant}</div>
+
+                    <div class="text-end ms-2">
+                        <div class="fw-bold small mb-2">${window.formatearMoneda(i.p * i.cant)}</div>
+                        <div class="d-flex align-items-center gap-1 justify-content-end">
+                            <button class="btn btn-sm btn-outline-secondary rounded-pill px-2" onclick="window.cambiarCant(${idx}, -1)">−</button>
+                            <button class="btn btn-sm text-danger px-2" onclick="window.borrarItem(${idx})">
+                                <i class="fas fa-trash-alt"></i>
+                            </button>
+                            <button class="btn btn-sm btn-outline-secondary rounded-pill px-2" onclick="window.cambiarCant(${idx}, 1)" ${limiteAlcanzado ? 'disabled' : ''}>+</button>
+                        </div>
+                        <div class="small fw-bold mt-1">${i.cant}</div>
+                    </div>
                 </div>
-            </div>
-        `;
-    }).join('');
+            `;
+        }).join('');
+    }
 
     const total = window.carrito.reduce((s, i) => s + (Number(i.p) * Number(i.cant)), 0);
 
@@ -611,6 +661,7 @@ window.actualizarCarrito = function() {
 
 window.refrescarBotonesSegunStock = function() {
     document.querySelectorAll('[id^="btn-main-"]').forEach(btn => {
+        if (btn.dataset.flash === '1') return;
         const mode = btn.getAttribute('data-mode');
 
         if (mode === 'multi') {
@@ -650,9 +701,10 @@ window.refrescarBotonesSegunStock = function() {
     const select = document.getElementById('variant-select');
     const btnDet = document.getElementById('det-btn-add');
 
-    if (btnDet) {
-        if (select && select.value) {
-            const p = window.getProdById(select.value);
+    if (btnDet && btnDet.dataset.flash !== '1') {
+        const pid = (select && select.value) ? select.value : btnDet.getAttribute('data-single-pid');
+        if (pid) {
+            const p = window.getProdById(pid);
             if (p) {
                 const agotado = window.usaControlStock() && Number(p._stock || 0) <= 0;
                 const puedeAgregar = window.puedeAgregarMas(p.id);
@@ -671,6 +723,7 @@ window.borrarItem = function(idx) {
 };
 
 window.vaciarCarrito = function() {
+    if (!window.carrito.length) return;
     if (confirm("¿Vaciar pedido?")) {
         window.carrito = [];
         window.actualizarCarrito();
@@ -679,10 +732,17 @@ window.vaciarCarrito = function() {
 };
 
 window.enviarWhatsApp = function() {
-    if (!window.carrito.length) return;
+    if (!window.carrito.length) {
+        alert("Tu pedido está vacío. Agregá al menos un producto primero.");
+        return;
+    }
 
     const saludo = window.config.mensaje_base || "Hola! Quiero hacer este pedido:";
     const numero = window.normalizarWhatsApp(window.config.celular || "");
+    if (!numero) {
+        alert("Esta tienda aún no tiene número de WhatsApp configurado.");
+        return;
+    }
 
     let m = `${saludo}\n\n`;
 
@@ -705,6 +765,15 @@ window.enviarWhatsApp = function() {
     const total = window.carrito.reduce((s, i) => s + (Number(i.p) * Number(i.cant)), 0);
     m += `*TOTAL: ${window.formatearMoneda(total)}*`;
 
-    window.open(`https://wa.me/${numero}?text=${encodeURIComponent(m)}`, '_blank');
+    const waUrl = `https://wa.me/${numero}?text=${encodeURIComponent(m)}`;
+    const isInAppBrowser = /FBAN|FBAV|Instagram|TikTok|BytedanceWebview|Line\//i.test(navigator.userAgent || '');
+    if (isInAppBrowser) {
+        window.location.href = waUrl;
+        return;
+    }
+    const win = window.open(waUrl, '_blank');
+    if (!win || win.closed) {
+        window.location.href = waUrl;
+    }
 };
 

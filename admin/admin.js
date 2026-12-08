@@ -143,10 +143,17 @@
           }
           const canvas = document.createElement('canvas');
           canvas.width = w; canvas.height = h;
-          canvas.getContext('2d').drawImage(img, 0, 0, w, h);
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(img, 0, 0, w, h);
           canvas.toBlob((blob) => {
-            if (blob) resolve(blob);
-            else canvas.toBlob((b2) => b2 ? resolve(b2) : reject(new Error('Error comprimiendo')), 'image/jpeg', quality);
+            if (blob && (blob.type === 'image/webp' || blob.type === 'image/png')) {
+              resolve(blob);
+            } else {
+              ctx.fillStyle = '#ffffff';
+              ctx.fillRect(0, 0, w, h);
+              ctx.drawImage(img, 0, 0, w, h);
+              canvas.toBlob((b2) => b2 ? resolve(b2) : reject(new Error('Error comprimiendo')), 'image/jpeg', quality);
+            }
           }, 'image/webp', quality);
         };
         img.src = reader.result;
