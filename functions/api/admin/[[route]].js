@@ -341,7 +341,7 @@ export async function onRequest({ request, params, env }) {
           if (!vNom) continue;
           const vPrecio = Number(v.precio || precioBase);
           const vCompra = tienda.limites.stock ? Number(v.precio_compra ?? precioCompraBase ?? 0) : 0;
-          const vDesc = Number(v.precio_descuento ?? precioDescBase);
+          const vDesc = v.precio_descuento !== undefined ? Number(v.precio_descuento || 0) : precioDescBase;
           const vStock = tienda.limites.stock ? Math.max(0, parseInt(v.stock ?? 0, 10) || 0) : 1;
           const vDescTxt = String(v.descripcion || '').trim() || descripcion;
           const vImg1 = String(v.imagen_1 || img1 || '').trim();

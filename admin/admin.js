@@ -21,7 +21,9 @@
     seleccionados: new Set(), // stores group keys (product names)
     prodFotos: ['', '', ''],
     editingGroupIds: [],
-    modalVariantes: [], // [{ id, variante, precio, precio_compra, stock, descripcion, imagen_1, imagen_2, imagen_3 }]
+    modalVariantes: [], // [{ id, variante, precio, precio_descuento, _promoOn, precio_compra, stock, descripcion, imagen_1, imagen_2, imagen_3 }]
+    modalBasePrecio: 0,
+    modalBaseDesc: 0,
     varPhotoIndex: 0,
     varPhotoSlot: 0,
     uploadSlotIndex: 0,
@@ -512,6 +514,13 @@
             </label>
           ` : ''}
         </div>
+        <div class="var-desc-promo-row">
+          <label class="var-promo-check">
+            <input type="checkbox" class="v-promo-on" data-vidx="${i}" ${(v._promoOn || Number(v.precio_descuento || 0) > 0) ? 'checked' : ''}>
+            <span>🔥 Descuento</span>
+          </label>
+          <input type="number" class="v-descuento ${(v._promoOn || Number(v.precio_descuento || 0) > 0) ? '' : 'oculto'}" data-vidx="${i}" value="${Number(v.precio_descuento || 0) > 0 ? v.precio_descuento : ''}" placeholder="Precio oferta C$" step="any" min="0">
+        </div>
         <input type="text" class="var-desc-input v-desc" data-vidx="${i}" value="${esc(v.descripcion || '')}" placeholder="Descripción de esta variante (opcional)">
       </div>
     `).join('');
@@ -538,10 +547,14 @@
     $('wrapProdStock').classList.toggle('oculto', on || !usaStock);
     $('wrapProdCompra').classList.toggle('oculto', on || !usaStock);
     if (on && !state.modalVariantes.length) {
+      const promoOn = $('prodPromocion').checked;
+      const descVal = promoOn ? Number($('prodDescuento').value || 0) : 0;
       state.modalVariantes.push({
         id: '',
         variante: '',
         precio: Number($('prodPrecio').value || 0) || '',
+        precio_descuento: descVal,
+        _promoOn: promoOn,
         precio_compra: Number($('prodPrecioCompra').value || 0),
         stock: Number($('prodStock').value || 1),
         descripcion: '',
@@ -562,15 +575,19 @@
       const p = grupo.padre;
       const refP = grupo.comprables[0] || p;
       const descGeneral = p.descripcion || refP.descripcion || '';
+      const basePrecio = Number(p.precio || 0) > 0 ? Number(p.precio) : Number(refP.precio || 0);
+      const baseDesc = Number(p.precio_descuento || 0) > 0 ? Number(p.precio_descuento) : Number(refP.precio_descuento || 0);
       $('modalTitulo').textContent = 'Editar producto';
       state.editingGroupIds = [...grupo.ids];
       $('prodNombre').value = grupo.nombre || '';
-      $('prodPrecio').value = refP.precio ?? '';
+      $('prodPrecio').value = basePrecio || '';
       $('prodPrecioCompra').value = refP.precio_compra ?? 0;
-      const tieneDesc = Number(refP.precio_descuento || 0) > 0;
+      const tieneDesc = baseDesc > 0;
       $('prodPromocion').checked = tieneDesc;
       $('campoDescuento').classList.toggle('oculto', !tieneDesc);
-      $('prodDescuento').value = tieneDesc ? refP.precio_descuento : '';
+      $('prodDescuento').value = tieneDesc ? baseDesc : '';
+      state.modalBasePrecio = basePrecio;
+      state.modalBaseDesc = baseDesc;
       $('prodStock').value = refP.stock ?? 0;
       $('prodCodigo').value = p.codigo || refP.codigo || '';
       $('prodDescripcion').value = descGeneral;
@@ -583,6 +600,8 @@
             id: r.id,
             variante: r.variante || '',
             precio: r.precio,
+            precio_descuento: Number(r.precio_descuento || 0),
+            _promoOn: Number(r.precio_descuento || 0) > 0,
             precio_compra: r.precio_compra ?? 0,
             stock: r.stock,
             descripcion: (r.descripcion && r.descripcion !== descGeneral) ? r.descripcion : '',
@@ -598,6 +617,8 @@
       $('formProducto').reset();
       state.editingGroupIds = [];
       state.modalVariantes = [];
+      state.modalBasePrecio = 0;
+      state.modalBaseDesc = 0;
       $('prodPromocion').checked = false;
       $('campoDescuento').classList.add('oculto');
       $('prodTieneVariantes').checked = false;
@@ -1119,10 +1140,14 @@
 
     $('prodTieneVariantes').addEventListener('change', (e) => toggleModoVariantes(e.target.checked));
     $('btnAgregarVariante').addEventListener('click', () => {
+      const promoOn = $('prodPromocion').checked;
+      const descVal = promoOn ? Number($('prodDescuento').value || 0) : 0;
       state.modalVariantes.push({
         id: '',
         variante: '',
         precio: Number($('prodPrecio').value || 0) || '',
+        precio_descuento: descVal,
+        _promoOn: promoOn,
         precio_compra: Number($('prodPrecioCompra').value || 0),
         stock: 1,
         descripcion: '',
@@ -1140,7 +1165,32 @@
       if (e.target.classList.contains('v-precio')) state.modalVariantes[idx].precio = Number(e.target.value || 0);
       if (e.target.classList.contains('v-compra')) state.modalVariantes[idx].precio_compra = Number(e.target.value || 0);
       if (e.target.classList.contains('v-stock')) state.modalVariantes[idx].stock = Number(e.target.value || 0);
+      if (e.target.classList.contains('v-descuento')) {
+        state.modalVariantes[idx].precio_descuento = Number(e.target.value || 0);
+        state.modalVariantes[idx]._promoOn = true;
+      }
       if (e.target.classList.contains('v-desc')) state.modalVariantes[idx].descripcion = e.target.value;
+    });
+
+    $('listaVariantesModal').addEventListener('change', (e) => {
+      const idx = Number(e.target.dataset.vidx);
+      if (isNaN(idx) || !state.modalVariantes[idx]) return;
+      if (e.target.classList.contains('v-promo-on')) {
+        const on = e.target.checked;
+        state.modalVariantes[idx]._promoOn = on;
+        if (on) {
+          if (!state.modalVariantes[idx].precio_descuento && state.modalBaseDesc > 0) {
+            state.modalVariantes[idx].precio_descuento = state.modalBaseDesc;
+          }
+        } else {
+          state.modalVariantes[idx].precio_descuento = 0;
+        }
+        renderVariantesModal();
+        if (on) {
+          const inp = $('listaVariantesModal').querySelector(`.v-descuento[data-vidx="${idx}"]`);
+          if (inp) inp.focus();
+        }
+      }
     });
 
     $('listaVariantesModal').addEventListener('click', (e) => {
@@ -1210,9 +1260,57 @@
     $('btnNuevoProducto').addEventListener('click', () => abrirModalProducto(null));
     $('btnCerrarModalX').addEventListener('click', cerrarModalProducto);
     $('btnCancelarModal').addEventListener('click', cerrarModalProducto);
+
+    $('prodPrecio').addEventListener('input', () => {
+      const oldBase = state.modalBasePrecio;
+      const newBase = Number($('prodPrecio').value || 0);
+      state.modalBasePrecio = newBase;
+      if ($('prodTieneVariantes').checked && state.modalVariantes.length) {
+        let changed = false;
+        state.modalVariantes.forEach(v => {
+          if (Number(v.precio || 0) === oldBase || !Number(v.precio || 0)) {
+            v.precio = newBase;
+            changed = true;
+          }
+        });
+        if (changed) renderVariantesModal();
+      }
+    });
+
     $('prodPromocion').addEventListener('change', (e) => {
-      $('campoDescuento').classList.toggle('oculto', !e.target.checked);
-      if (!e.target.checked) $('prodDescuento').value = '';
+      const oldDesc = state.modalBaseDesc;
+      const on = e.target.checked;
+      $('campoDescuento').classList.toggle('oculto', !on);
+      if (!on) {
+        $('prodDescuento').value = '';
+        state.modalBaseDesc = 0;
+        if ($('prodTieneVariantes').checked && state.modalVariantes.length) {
+          state.modalVariantes.forEach(v => {
+            if (Number(v.precio_descuento || 0) === oldDesc) {
+              v.precio_descuento = 0;
+              v._promoOn = false;
+            }
+          });
+          renderVariantesModal();
+        }
+      } else {
+        state.modalBaseDesc = Number($('prodDescuento').value || 0);
+      }
+    });
+
+    $('prodDescuento').addEventListener('input', () => {
+      const oldDesc = state.modalBaseDesc;
+      const newDesc = $('prodPromocion').checked ? Number($('prodDescuento').value || 0) : 0;
+      state.modalBaseDesc = newDesc;
+      if ($('prodTieneVariantes').checked && state.modalVariantes.length) {
+        state.modalVariantes.forEach(v => {
+          if (Number(v.precio_descuento || 0) === oldDesc || Number(v.precio_descuento || 0) === 0) {
+            v.precio_descuento = newDesc;
+            v._promoOn = newDesc > 0;
+          }
+        });
+        renderVariantesModal();
+      }
     });
 
     $('gridFotos').addEventListener('click', (e) => {

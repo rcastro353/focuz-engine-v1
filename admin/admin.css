@@ -511,6 +511,19 @@ body.con-bottom-nav .contenido-principal { padding-bottom: 136px; }
   width: 100%; min-height: 36px; padding: 6px 8px; font-size: 13px;
   border: 1px solid var(--borde); border-radius: 9px; background: #fff;
 }
+.var-desc-promo-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  background: var(--fondo); border-radius: 10px; padding: 6px 10px;
+}
+.var-promo-check {
+  display: inline-flex; align-items: center; gap: 6px;
+  font-size: 12px; font-weight: 700; color: var(--texto); cursor: pointer; white-space: nowrap;
+}
+.var-promo-check input { width: 17px; height: 17px; accent-color: var(--marca); margin: 0; }
+.v-descuento {
+  width: 120px; max-width: 50%; min-height: 32px; padding: 4px 8px;
+  font-size: 13px; font-weight: 700; border: 1px solid var(--borde); border-radius: 8px; background: #fff;
+}
 .var-del-btn { width: 30px; height: 30px; border: none; background: var(--peligro-fondo); color: var(--peligro); border-radius: 8px; font-size: 18px; line-height: 1; flex-shrink: 0; }
 
 /* Categorías en Configuración */
