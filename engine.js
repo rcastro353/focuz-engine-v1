@@ -190,17 +190,36 @@ window.renderDetalleVisual = function(p, options = {}) {
     }
 };
 
+window.normGroupKey = function(nombre) {
+    return String(nombre || "").trim().toLowerCase();
+};
+
+window.getEtiquetaGrupo = function(variants, padre) {
+    const comprables = window.getVariantesComprables(variants);
+    let maxPct = 0;
+    const candidatos = padre ? [padre, ...comprables] : comprables;
+    for (const r of candidatos) {
+        const p = Number(r?._precioNormal || 0);
+        const d = Number(r?._precioDescuento || 0);
+        if (p > 0 && d > 0 && d < p) {
+            const pct = Math.round(((p - d) / p) * 100);
+            if (pct > maxPct) maxPct = pct;
+        }
+    }
+    return maxPct > 0 ? `${maxPct}% MENOS` : (padre?.etiqueta || "");
+};
+
 window.rebuildIndexes = function() {
     window.prodIndex = {};
     window.groupedByName = {};
 
     window.allProd.forEach(p => {
         window.prodIndex[String(p.id)] = p;
-
-        if (!window.groupedByName[p.nombre]) {
-            window.groupedByName[p.nombre] = [];
+        const key = window.normGroupKey(p.nombre);
+        if (!window.groupedByName[key]) {
+            window.groupedByName[key] = [];
         }
-        window.groupedByName[p.nombre].push(p);
+        window.groupedByName[key].push(p);
     });
 };
 
@@ -249,7 +268,8 @@ window.initFocuz = function(tienda, productosRows) {
         .filter(p => p && p.nombre)
         .map(p => {
             const precioNormal = window.parsePrecioFocuz(p.precio);
-            const precioDescuento = window.parsePrecioFocuz(p.precio_descuento);
+            const rawDesc = window.parsePrecioFocuz(p.precio_descuento);
+            const precioDescuento = (precioNormal > 0 && rawDesc > 0 && rawDesc < precioNormal) ? rawDesc : 0;
             const precioFinal = precioDescuento > 0 ? precioDescuento : precioNormal;
             const stock = parseInt(p.stock || 0, 10);
             return {
@@ -269,7 +289,7 @@ window.initFocuz = function(tienda, productosRows) {
 
 // --- CATEGORÍAS ---
 window.renderCats = function() {
-    const tieneOfertas = window.allProd.some(p => p._precioDescuento > 0);
+    const tieneOfertas = window.allProd.some(p => p._precioDescuento > 0 && p._precioDescuento < p._precioNormal);
 
     let cats = ["Todas"];
     if (tieneOfertas) cats.push("Ofertas");
@@ -310,63 +330,62 @@ window.filtrar = function() {
         : "";
     const palabras = window.normalizarBusqueda(searchRaw).split(/\s+/).filter(Boolean);
 
-    const filtered = window.allProd.filter(p => {
-        let cumpleBusqueda = true;
-        if (palabras.length) {
-            const texto = window.normalizarBusqueda(
-                `${p.nombre || ""} ${p.descripcion || ""} ${p.categoria || ""} ${p.variante || ""} ${p.codigo || ""}`
-            );
-            cumpleBusqueda = palabras.every(w => texto.includes(w));
+    const groupKeys = Object.keys(window.groupedByName).filter(key => {
+        const rows = window.groupedByName[key];
+        const comprables = window.getVariantesComprables(rows);
+
+        let cumpleCat = true;
+        if (window.catAct === "Ofertas") {
+            cumpleCat = comprables.some(p => p._precioDescuento > 0 && p._precioDescuento < p._precioNormal);
+        } else if (window.catAct !== "Todas") {
+            cumpleCat = rows.some(p => p.categoria === window.catAct);
         }
-        const cumpleCat =
-            (window.catAct === "Todas") ||
-            (window.catAct === "Ofertas" ? p._precioDescuento > 0 : p.categoria === window.catAct);
+        if (!cumpleCat) return false;
 
-        return cumpleBusqueda && cumpleCat;
+        if (!palabras.length) return true;
+        const textoGrupo = window.normalizarBusqueda(
+            rows.map(p => `${p.nombre || ""} ${p.descripcion || ""} ${p.categoria || ""} ${p.variante || ""} ${p.codigo || ""}`).join(" ")
+        );
+        return palabras.every(w => textoGrupo.includes(w));
     });
-
-    const groups = filtered.reduce((acc, p) => {
-        if (!acc[p.nombre]) acc[p.nombre] = [];
-        acc[p.nombre].push(p);
-        return acc;
-    }, {});
 
     const productosDiv = document.getElementById('productos');
     if (!productosDiv) return;
 
-    const nombres = Object.keys(groups);
-    if (!nombres.length) {
+    if (!groupKeys.length) {
         productosDiv.innerHTML = `<div class="col-12 text-center py-5 text-muted">No se encontraron productos.</div>`;
         return;
     }
 
     if (window.usaControlStock()) {
-        nombres.sort((a, b) => {
-            const agotA = window.getStockTotalComprable(groups[a]) <= 0 ? 1 : 0;
-            const agotB = window.getStockTotalComprable(groups[b]) <= 0 ? 1 : 0;
+        groupKeys.sort((a, b) => {
+            const agotA = window.getStockTotalComprable(window.groupedByName[a]) <= 0 ? 1 : 0;
+            const agotB = window.getStockTotalComprable(window.groupedByName[b]) <= 0 ? 1 : 0;
             return agotA - agotB;
         });
     }
 
-    productosDiv.innerHTML = nombres.map((nombre, indice) => {
-        const variants = groups[nombre];
+    productosDiv.innerHTML = groupKeys.map((key, indice) => {
+        const variants = window.groupedByName[key];
         const padre = window.getPadreVisual(variants);
+        const nombre = padre?.nombre || variants[0]?.nombre || "";
         const variantesComprables = window.getVariantesComprables(variants);
         const stockTotal = window.getStockTotalComprable(variants);
         const agotado = window.usaControlStock() && stockTotal <= 0;
         const productoConOpciones = window.esProductoConOpciones(variants);
         const esUnico = !productoConOpciones && variantesComprables.length === 1;
+        const etiquetaGrupo = window.getEtiquetaGrupo(variants, padre);
 
-        const nombreJs = window.escapeJsStr(nombre);
-        const clickImagen = `window.verDetalle('${nombreJs}')`;
+        const keyJs = window.escapeJsStr(key);
+        const clickImagen = `window.verDetalle('${keyJs}')`;
         const clickBoton = productoConOpciones
-            ? `window.verDetalle('${nombreJs}')`
+            ? `window.verDetalle('${keyJs}')`
             : `window.addAlCarrito('${window.escapeJsStr(variantesComprables[0].id)}')`;
 
         return `
             <div class="col-6 col-md-4 col-lg-3">
                 <div class="p-card h-100 position-relative ${agotado ? 'opacity-75' : ''}">
-                    ${padre?.etiqueta ? `<span class="badge bg-danger position-absolute m-2" style="z-index:5">${window.escapeHtml(padre.etiqueta)}</span>` : ""}
+                    ${etiquetaGrupo ? `<span class="badge bg-danger position-absolute m-2" style="z-index:5">${window.escapeHtml(etiquetaGrupo)}</span>` : ""}
                     <img src="${window.escapeHtml(padre?.imagen_1 || '')}" class="p-img" ${indice < 2 ? 'loading="eager" fetchpriority="high"' : 'loading="lazy" fetchpriority="low"'} decoding="async" onclick="${clickImagen}">
                     <div class="p-3 text-center">
                         <h6 class="fw-bold small text-truncate mb-1">${window.escapeHtml(nombre)}</h6>
@@ -382,7 +401,7 @@ window.filtrar = function() {
                             ${agotado ? 'disabled' : ''}
                             id="btn-main-${window.escapeHtml(padre.id)}"
                             data-mode="${productoConOpciones ? 'multi' : 'single'}"
-                            data-nombre="${window.escapeHtml(nombre)}"
+                            data-nombre="${window.escapeHtml(key)}"
                             data-id-single="${esUnico ? window.escapeHtml(variantesComprables[0].id) : ''}"
                             onclick="${clickBoton}"
                         >
@@ -396,11 +415,13 @@ window.filtrar = function() {
 };
 
 // --- DETALLE ---
-window.verDetalle = function(nombre) {
-    const variants = window.groupedByName[nombre] || [];
+window.verDetalle = function(nombreOKey) {
+    const key = window.normGroupKey(nombreOKey);
+    const variants = window.groupedByName[key] || window.groupedByName[nombreOKey] || [];
     if (!variants.length) return;
 
     const padre = window.getPadreVisual(variants);
+    const nombre = padre?.nombre || variants[0]?.nombre || nombreOKey;
     const variantesComprables = window.getVariantesComprables(variants);
     const productoConOpciones = window.esProductoConOpciones(variants);
 

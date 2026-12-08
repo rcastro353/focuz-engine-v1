@@ -1,4 +1,4 @@
-import { calcularEtiquetaDescuento } from '../../_lib/auth.js';
+import { calcularEtiquetaDescuento, sanitizeDiscount } from '../../_lib/auth.js';
 
 export async function onRequestGet({ params, request, env, waitUntil }) {
   const rawSlug = Array.isArray(params.slug) ? params.slug.join('/') : (params.slug || '');
@@ -27,18 +27,36 @@ export async function onRequestGet({ params, request, env, waitUntil }) {
       return jsonResponse({ ok: false, error: 'inactive', nombre: tienda.nombre }, 403, isPing ? 0 : 15);
     }
 
-    // Registrar visita real en segundo plano (sin demorar la respuesta ni contar pings de salud)
-    if (!isPing) {
-      const hoy = new Date().toISOString().slice(0, 10);
-      const upd = env.DB.prepare(
-        `UPDATE tiendas SET
-           visitas_hoy = CASE WHEN visitas_hoy_fecha = ? THEN visitas_hoy + 1 ELSE 1 END,
-           visitas_hoy_fecha = ?,
-           visitas_totales = visitas_totales + 1
-         WHERE id = ?`
-      ).bind(hoy, hoy, tienda.id).run().catch(() => {});
-      if (typeof waitUntil === 'function') waitUntil(upd);
+    const tiendaOut = {
+      slug: tienda.slug,
+      nombre_tienda: tienda.nombre,
+      celular: tienda.celular,
+      color_principal: tienda.color_principal,
+      portada: tienda.portada_url,
+      favicon: tienda.favicon_url,
+      mensaje_base: tienda.mensaje_base,
+      moneda: tienda.moneda,
+      facebook: tienda.facebook,
+      instagram: tienda.instagram,
+      tiktok: tienda.tiktok,
+      plan: Number(tienda.plan || 1)
+    };
+
+    // En ping de salud / carga de marca en /admin/<slug>, no leer toda la tabla productos
+    if (isPing) {
+      return jsonResponse({ ok: true, tienda: tiendaOut }, 200, 0);
     }
+
+    // Registrar visita real en segundo plano (sin demorar la respuesta)
+    const hoy = new Date().toISOString().slice(0, 10);
+    const upd = env.DB.prepare(
+      `UPDATE tiendas SET
+         visitas_hoy = CASE WHEN visitas_hoy_fecha = ? THEN visitas_hoy + 1 ELSE 1 END,
+         visitas_hoy_fecha = ?,
+         visitas_totales = visitas_totales + 1
+       WHERE id = ?`
+    ).bind(hoy, hoy, tienda.id).run().catch(() => {});
+    if (typeof waitUntil === 'function') waitUntil(upd);
 
     const { results: rawProductos } = await env.DB.prepare(
       `SELECT id, nombre, codigo, precio, precio_descuento, categoria, variante,
@@ -48,29 +66,20 @@ export async function onRequestGet({ params, request, env, waitUntil }) {
        ORDER BY orden DESC, creado_en DESC, id DESC`
     ).bind(tienda.id).all();
 
-    const productos = (rawProductos || []).map(p => ({
-      ...p,
-      etiqueta: calcularEtiquetaDescuento(p.precio, p.precio_descuento)
-    }));
+    const productos = (rawProductos || []).map(p => {
+      const desc = sanitizeDiscount(p.precio, p.precio_descuento);
+      return {
+        ...p,
+        precio_descuento: desc,
+        etiqueta: calcularEtiquetaDescuento(p.precio, desc)
+      };
+    });
 
     return jsonResponse({
       ok: true,
-      tienda: {
-        slug: tienda.slug,
-        nombre_tienda: tienda.nombre,
-        celular: tienda.celular,
-        color_principal: tienda.color_principal,
-        portada: tienda.portada_url,
-        favicon: tienda.favicon_url,
-        mensaje_base: tienda.mensaje_base,
-        moneda: tienda.moneda,
-        facebook: tienda.facebook,
-        instagram: tienda.instagram,
-        tiktok: tienda.tiktok,
-        plan: Number(tienda.plan || 1)
-      },
+      tienda: tiendaOut,
       productos
-    }, 200, isPing ? 0 : 30);
+    }, 200, 30);
   } catch (err) {
     return jsonResponse({ ok: false, error: 'server_error' }, 500, 0);
   }

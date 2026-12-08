@@ -30,10 +30,16 @@ export const PLAN_LIMITS = {
   }
 };
 
-export function calcularEtiquetaDescuento(precio, precioDescuento) {
+export function sanitizeDiscount(precio, precioDescuento) {
   const p = Number(precio || 0);
   const d = Number(precioDescuento || 0);
-  if (p > 0 && d > 0 && d < p) {
+  return (p > 0 && d > 0 && d < p) ? d : 0;
+}
+
+export function calcularEtiquetaDescuento(precio, precioDescuento) {
+  const p = Number(precio || 0);
+  const d = sanitizeDiscount(p, precioDescuento);
+  if (d > 0) {
     const pct = Math.round(((p - d) / p) * 100);
     if (pct > 0) return `${pct}% MENOS`;
   }
@@ -126,6 +132,12 @@ function b64urlDecode(str) {
   return new TextDecoder().decode(bytes);
 }
 
+function getAuthSecret(env) {
+  const secret = String(env?.AUTH_SECRET || '').trim();
+  if (!secret) throw new Error('Configuración de seguridad incompleta (AUTH_SECRET).');
+  return secret;
+}
+
 async function hmacSign(data, secret) {
   const enc = new TextEncoder();
   const key = await crypto.subtle.importKey(
@@ -140,7 +152,7 @@ async function hmacSign(data, secret) {
 }
 
 export async function createSessionToken(payload, env) {
-  const secret = env.AUTH_SECRET || 'tiendanic-fallback-secret';
+  const secret = getAuthSecret(env);
   const body = b64urlEncode(JSON.stringify({
     ...payload,
     exp: Math.floor(Date.now() / 1000) + 180 * 24 * 3600
@@ -171,7 +183,12 @@ export async function getAuthUser(request, env) {
   if (!token || !token.includes('.')) return null;
 
   const [body, sig] = token.split('.');
-  const secret = env.AUTH_SECRET || 'tiendanic-fallback-secret';
+  let secret;
+  try {
+    secret = getAuthSecret(env);
+  } catch {
+    return null;
+  }
   const expectedSig = await hmacSign(body, secret);
   if (sig !== expectedSig) return null;
 
@@ -193,7 +210,7 @@ export async function getAuthUser(request, env) {
   if (!user || Number(user.activo) !== 1) return null;
   if (Number(user.session_version || 1) !== Number(payload.sv || 1)) return null;
 
-  return user;
+  return { ...user, sid: payload.sid || null };
 }
 
 export function r2KeyFromUrl(url, env) {
@@ -203,8 +220,9 @@ export function r2KeyFromUrl(url, env) {
 }
 
 export async function deleteR2Urls(urls, tiendaId, env) {
+  const unique = [...new Set((urls || []).map(u => String(u || '').trim()).filter(Boolean))];
   let freed = 0;
-  for (const u of urls) {
+  for (const u of unique) {
     const key = r2KeyFromUrl(u, env);
     if (!key) continue;
     try {
@@ -219,5 +237,32 @@ export async function deleteR2Urls(urls, tiendaId, env) {
     await env.DB.prepare(
       `UPDATE tiendas SET r2_bytes_usados = MAX(0, r2_bytes_usados - ?) WHERE id = ?`
     ).bind(freed, tiendaId).run();
+  }
+}
+
+export async function deleteUnusedR2Urls(candidateUrls, tiendaId, env) {
+  const unique = [...new Set((candidateUrls || []).map(u => String(u || '').trim()).filter(Boolean))];
+  if (!unique.length || !tiendaId) return;
+
+  const [prodRows, tiendaRow] = await Promise.all([
+    env.DB.prepare('SELECT imagen_1, imagen_2, imagen_3 FROM productos WHERE tienda_id = ?').bind(tiendaId).all(),
+    env.DB.prepare('SELECT portada_url, favicon_url, splash_url FROM tiendas WHERE id = ? LIMIT 1').bind(tiendaId).first()
+  ]);
+
+  const inUse = new Set();
+  for (const r of (prodRows.results || [])) {
+    if (r.imagen_1) inUse.add(String(r.imagen_1).trim());
+    if (r.imagen_2) inUse.add(String(r.imagen_2).trim());
+    if (r.imagen_3) inUse.add(String(r.imagen_3).trim());
+  }
+  if (tiendaRow) {
+    [tiendaRow.portada_url, tiendaRow.favicon_url, tiendaRow.splash_url].forEach(u => {
+      if (u) inUse.add(String(u).trim());
+    });
+  }
+
+  const toDelete = unique.filter(u => !inUse.has(u));
+  if (toDelete.length) {
+    await deleteR2Urls(toDelete, tiendaId, env);
   }
 }

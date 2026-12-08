@@ -14,6 +14,7 @@
     tienda: null,
     productos: [],
     papelera: [],
+    movimientos: [],
     tiendasSuper: [],
     activeTiendaId: null,
     seccion: 'catalogo',
@@ -172,15 +173,16 @@
   function agruparProductos(lista) {
     const map = new Map();
     for (const p of lista) {
-      const key = String(p.nombre || '').trim();
+      const key = String(p.nombre || '').trim().toLowerCase();
       if (!map.has(key)) map.set(key, []);
       map.get(key).push(p);
     }
     const grupos = [];
-    for (const [nombre, rows] of map.entries()) {
+    for (const [, rows] of map.entries()) {
       const conVariante = rows.filter(r => r.variante && r.variante.trim() && !['unico', 'único'].includes(r.variante.trim().toLowerCase()));
       const tieneVariantes = rows.length > 1 || conVariante.length > 0;
       const padre = rows.find(r => !r.variante || !r.variante.trim()) || rows[0];
+      const nombre = String(padre?.nombre || rows[0]?.nombre || '').trim();
       const comprables = conVariante.length > 0 ? conVariante : rows;
       const stockTotal = comprables.reduce((s, r) => s + Number(r.stock || 0), 0);
       const visible = rows.some(r => Number(r.visible) === 1);
@@ -671,6 +673,8 @@
   }
 
   function abrirModalMov(prod) {
+    $('movEditId').value = '';
+    $('movModalTitulo').textContent = 'Venta / Compra';
     $('movProdId').value = prod.id;
     $('movProdImg').src = prod.imagen_1 || '/admin/icon.svg';
     $('movProdNombre').textContent = prod.variante ? `${prod.nombre} · ${prod.variante}` : prod.nombre;
@@ -678,11 +682,29 @@
     $('movUnidades').value = 1;
     $('movNotas').value = '';
     $('movFecha').value = new Date().toISOString().slice(0, 10);
-    setAccionMov('venta', prod);
+    setAccionMov('venta', prod, false);
     $('modalMov').classList.remove('oculto');
   }
 
-  function setAccionMov(accion, prodRef = null) {
+  function abrirModalEditarMov(mov) {
+    const prod = mov.producto_id ? state.productos.find(p => p.id === mov.producto_id) : null;
+    $('movEditId').value = mov.id;
+    $('movModalTitulo').textContent = 'Editar movimiento';
+    $('movProdId').value = mov.producto_id || '';
+    $('movProdImg').src = prod?.imagen_1 || '/admin/icon.svg';
+    $('movProdNombre').textContent = mov.nombre_producto || 'Movimiento';
+    $('movStockLabel').textContent = prod
+      ? `📦 Stock actual: ${Number(prod.stock || 0)} unidades`
+      : 'Registro en Mis Finanzas';
+    $('movUnidades').value = Math.max(1, Math.round(Number(mov.unidades || 1)));
+    $('movMonto').value = Number(mov.monto_unitario || 0);
+    $('movNotas').value = mov.notas || '';
+    $('movFecha').value = String(mov.fecha || '').slice(0, 10) || new Date().toISOString().slice(0, 10);
+    setAccionMov(mov.accion || 'venta', prod, true);
+    $('modalMov').classList.remove('oculto');
+  }
+
+  function setAccionMov(accion, prodRef = null, mantenerMonto = false) {
     const prod = prodRef || state.productos.find(p => p.id === $('movProdId').value);
     $('movAccion').value = accion;
     document.querySelectorAll('.mov-toggle-btn').forEach(b => {
@@ -691,8 +713,10 @@
     $('movMontoLabel').textContent = accion === 'compra'
       ? 'Costo de Compra (Cada uno) *'
       : 'Precio de Venta (Cada uno) *';
-    if (prod) {
-      const pVenta = Number(prod.precio_descuento) > 0 ? prod.precio_descuento : prod.precio;
+    if (prod && !mantenerMonto) {
+      const pVenta = (Number(prod.precio_descuento) > 0 && Number(prod.precio_descuento) < Number(prod.precio))
+        ? prod.precio_descuento
+        : prod.precio;
       $('movMonto').value = accion === 'compra' ? (prod.precio_compra || 0) : (pVenta || 0);
     }
   }
@@ -703,7 +727,9 @@
 
     try {
       const mes = $('finMes').value;
-      const data = await api(`/api/admin/movimientos?tienda_id=${state.tienda.id}&mes=${encodeURIComponent(mes)}`);
+      const verTodos = $('finFiltroLista')?.value === 'todos' ? '1' : '0';
+      const data = await api(`/api/admin/movimientos?tienda_id=${state.tienda.id}&mes=${encodeURIComponent(mes)}&todos=${verTodos}`);
+      state.movimientos = data.movimientos || [];
       const r = data.resumen;
       $('finVentasMes').textContent = fmtMoney(r.ventas_mes);
       $('finComprasMes').textContent = fmtMoney(r.compras_mes);
@@ -715,24 +741,25 @@
       $('finGananciaTot').textContent = fmtMoney(r.ganancia_total);
       $('finGananciaTot').className = `fin-val ${r.ganancia_total >= 0 ? 'verde' : 'rojo'}`;
 
-      const cont = $('listaMovimientos');
-      if (!data.movimientos.length) {
-        cont.innerHTML = `<div class="vacio-box">Aún no hay ventas ni compras registradas.</div>`;
-      } else {
-        cont.innerHTML = data.movimientos.map(m => `
-          <div class="mov-item">
-            <div>
-              <span class="mov-tag ${m.accion}">${m.accion}</span>
-              <strong style="margin-left:6px;font-size:14px;">${esc(m.nombre_producto)}</strong>
-              <div class="etiqueta-suave">${esc(m.fecha)} · ${m.unidades} u. × ${fmtMoney(m.monto_unitario)}${m.notas ? ' · ' + esc(m.notas) : ''}</div>
+      const htmlLista = !state.movimientos.length
+        ? `<div class="vacio-box">${verTodos === '1' ? 'Aún no hay ventas ni compras registradas.' : 'No hay movimientos en este mes.'}</div>`
+        : state.movimientos.map(m => `
+            <div class="mov-item">
+              <div>
+                <span class="mov-tag ${m.accion}">${m.accion}</span>
+                <strong style="margin-left:6px;font-size:14px;">${esc(m.nombre_producto)}</strong>
+                <div class="etiqueta-suave">${esc(m.fecha)} · ${m.unidades} u. × ${fmtMoney(m.monto_unitario)}${m.notas ? ' · ' + esc(m.notas) : ''}</div>
+              </div>
+              <div style="display:flex;align-items:center;gap:6px;">
+                <strong class="${m.ganancia_fila >= 0 ? 'verde' : 'rojo'}" style="font-size:14px;">${fmtMoney(m.ganancia_fila)}</strong>
+                <button type="button" class="btn-ico-fila btn-edit-mov" data-id="${esc(m.id)}" title="Editar">${SVG_EDIT}</button>
+                <button type="button" class="btn-ico-fila btn-del-mov" data-id="${esc(m.id)}" title="Deshacer">${SVG_TRASH}</button>
+              </div>
             </div>
-            <div style="display:flex;align-items:center;gap:8px;">
-              <strong class="${m.ganancia_fila >= 0 ? 'verde' : 'rojo'}" style="font-size:14px;">${fmtMoney(m.ganancia_fila)}</strong>
-              <button type="button" class="btn-ico-fila btn-del-mov" data-id="${esc(m.id)}" title="Deshacer">${SVG_TRASH}</button>
-            </div>
-          </div>
-        `).join('');
-      }
+          `).join('');
+
+      if ($('listaMovimientos')) $('listaMovimientos').innerHTML = htmlLista;
+      if ($('listaMovimientosFin')) $('listaMovimientosFin').innerHTML = htmlLista;
     } catch (err) { toast(err.message); }
   }
 
@@ -1403,7 +1430,7 @@
     });
     $('btnCerrarModalMov').addEventListener('click', () => $('modalMov').classList.add('oculto'));
     document.querySelectorAll('.mov-toggle-btn').forEach(btn => {
-      btn.addEventListener('click', () => setAccionMov(btn.dataset.accion));
+      btn.addEventListener('click', () => setAccionMov(btn.dataset.accion, null, !!$('movEditId').value));
     });
     $('btnMovMenos').addEventListener('click', () => {
       const v = Math.max(1, (parseInt($('movUnidades').value, 10) || 1) - 1);
@@ -1418,37 +1445,56 @@
       e.preventDefault();
       $('btnGuardarMov').disabled = true;
       try {
-        await api('/api/admin/movimientos', {
-          method: 'POST',
-          body: JSON.stringify({
-            tienda_id: state.tienda.id,
-            accion: $('movAccion').value,
-            fecha: $('movFecha').value,
-            producto_id: $('movProdId').value,
-            unidades: Number($('movUnidades').value || 1),
-            monto_unitario: Number($('movMonto').value || 0),
-            notas: $('movNotas').value.trim()
-          })
-        });
+        const editId = $('movEditId').value.trim();
+        const payload = {
+          tienda_id: state.tienda.id,
+          accion: $('movAccion').value,
+          fecha: $('movFecha').value,
+          producto_id: $('movProdId').value,
+          unidades: Number($('movUnidades').value || 1),
+          monto_unitario: Number($('movMonto').value || 0),
+          notas: $('movNotas').value.trim()
+        };
+        if (editId) {
+          await api(`/api/admin/movimientos/${encodeURIComponent(editId)}`, {
+            method: 'PUT',
+            body: JSON.stringify(payload)
+          });
+        } else {
+          await api('/api/admin/movimientos', {
+            method: 'POST',
+            body: JSON.stringify(payload)
+          });
+        }
         $('modalMov').classList.add('oculto');
         await cargarBootstrap();
         await cargarMovimientosYFinanzas();
-        toast('Guardado y stock actualizado');
+        toast(editId ? 'Movimiento actualizado' : 'Guardado y stock actualizado');
       } catch (err) { toast(err.message); }
       finally { $('btnGuardarMov').disabled = false; }
     });
 
     $('finMes').addEventListener('change', cargarMovimientosYFinanzas);
-    $('listaMovimientos').addEventListener('click', async (e) => {
-      const btn = e.target.closest('.btn-del-mov');
-      if (!btn || !confirm('¿Eliminar este movimiento y revertir el stock?')) return;
+    if ($('finFiltroLista')) $('finFiltroLista').addEventListener('change', cargarMovimientosYFinanzas);
+
+    const onClickListaMov = async (e) => {
+      const btnEdit = e.target.closest('.btn-edit-mov');
+      if (btnEdit) {
+        const mov = state.movimientos.find(m => m.id === btnEdit.dataset.id);
+        if (mov) abrirModalEditarMov(mov);
+        return;
+      }
+      const btnDel = e.target.closest('.btn-del-mov');
+      if (!btnDel || !confirm('¿Eliminar este movimiento y revertir el stock?')) return;
       try {
-        await api(`/api/admin/movimientos/${encodeURIComponent(btn.dataset.id)}?tienda_id=${state.tienda.id}`, { method: 'DELETE' });
+        await api(`/api/admin/movimientos/${encodeURIComponent(btnDel.dataset.id)}?tienda_id=${state.tienda.id}`, { method: 'DELETE' });
         await cargarBootstrap();
         await cargarMovimientosYFinanzas();
         toast('Movimiento eliminado');
       } catch (err) { toast(err.message); }
-    });
+    };
+    if ($('listaMovimientos')) $('listaMovimientos').addEventListener('click', onClickListaMov);
+    if ($('listaMovimientosFin')) $('listaMovimientosFin').addEventListener('click', onClickListaMov);
 
     // Configuración: Categorías CRUD
     $('btnCfgAgregarCat').addEventListener('click', async () => {

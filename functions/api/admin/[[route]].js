@@ -1,11 +1,12 @@
 import {
   getAuthUser,
   getPlanLimits,
+  sanitizeDiscount,
   calcularEtiquetaDescuento,
   normalizePhone,
   hashPassword,
   json,
-  deleteR2Urls
+  deleteUnusedR2Urls
 } from '../../_lib/auth.js';
 
 function parseCatsJson(raw) {
@@ -51,25 +52,35 @@ export async function onRequest({ request, params, env }) {
         [r.imagen_1, r.imagen_2, r.imagen_3].forEach(u => { if (u) urls.push(u); });
         await env.DB.prepare('DELETE FROM productos WHERE id = ? AND tienda_id = ?').bind(r.id, tiendaId).run();
       }
-      if (urls.length) await deleteR2Urls(urls, tiendaId, env);
+      if (urls.length) await deleteUnusedR2Urls(urls, tiendaId, env);
     };
 
     const getTiendaWithUsage = async (tiendaId) => {
       if (!tiendaId) return null;
       const tienda = await env.DB.prepare('SELECT * FROM tiendas WHERE id = ? LIMIT 1').bind(tiendaId).first();
       if (!tienda) return null;
-      const stats = await env.DB.prepare(
-        `SELECT COUNT(*) as total_prods,
-                COUNT(DISTINCT LOWER(TRIM(nombre))) as total_grupos,
-                SUM((CASE WHEN TRIM(imagen_1) != '' THEN 1 ELSE 0 END) +
-                    (CASE WHEN TRIM(imagen_2) != '' THEN 1 ELSE 0 END) +
-                    (CASE WHEN TRIM(imagen_3) != '' THEN 1 ELSE 0 END)) as total_fotos
-         FROM productos WHERE tienda_id = ? AND eliminado_en IS NULL`
-      ).bind(tiendaId).first();
+      const [stats, allImgsRes, prodCatsRes] = await Promise.all([
+        env.DB.prepare(
+          `SELECT COUNT(*) as total_prods,
+                  COUNT(DISTINCT LOWER(TRIM(nombre))) as total_grupos
+           FROM productos WHERE tienda_id = ? AND eliminado_en IS NULL`
+        ).bind(tiendaId).first(),
+        env.DB.prepare(
+          `SELECT imagen_1, imagen_2, imagen_3 FROM productos WHERE tienda_id = ?`
+        ).bind(tiendaId).all(),
+        env.DB.prepare(
+          `SELECT DISTINCT TRIM(categoria) as c FROM productos WHERE tienda_id = ? AND eliminado_en IS NULL AND TRIM(categoria) != ''`
+        ).bind(tiendaId).all()
+      ]);
 
-      const prodCatsRes = await env.DB.prepare(
-        `SELECT DISTINCT TRIM(categoria) as c FROM productos WHERE tienda_id = ? AND eliminado_en IS NULL AND TRIM(categoria) != ''`
-      ).bind(tiendaId).all();
+      // Contar fotos únicas (incluyendo papelera) para que fotos compartidas no cuenten doble ni la papelera burle el límite
+      const uniqueFotos = new Set();
+      for (const r of (allImgsRes.results || [])) {
+        if (r.imagen_1 && String(r.imagen_1).trim()) uniqueFotos.add(String(r.imagen_1).trim());
+        if (r.imagen_2 && String(r.imagen_2).trim()) uniqueFotos.add(String(r.imagen_2).trim());
+        if (r.imagen_3 && String(r.imagen_3).trim()) uniqueFotos.add(String(r.imagen_3).trim());
+      }
+
       const catSet = new Set([
         ...parseCatsJson(tienda.categorias_json),
         ...(prodCatsRes.results || []).map(r => r.c).filter(Boolean)
@@ -89,7 +100,7 @@ export async function onRequest({ request, params, env }) {
         uso: {
           productos: Number(stats?.total_grupos || stats?.total_prods || 0),
           categorias: categorias.length,
-          fotos: Number(stats?.total_fotos || 0),
+          fotos: uniqueFotos.size,
           bytes: Number(tienda.r2_bytes_usados || 0)
         }
       };
@@ -100,27 +111,42 @@ export async function onRequest({ request, params, env }) {
       const reqTid = url.searchParams.get('tienda_id');
       const tiendaId = await resolveTiendaId(reqTid);
       await purgeExpiredTrash(tiendaId);
+
+      // Registrar sesión activa si un dueño tenía cookie previa y limpiar sesiones expiradas
+      if (user.rol === 'dueno' && user.tienda_id && user.sid) {
+        await env.DB.prepare(
+          `INSERT OR IGNORE INTO sesiones_activas (sid, usuario_id, tienda_id, expira_en)
+           VALUES (?, ?, ?, datetime('now', '+180 days'))`
+        ).bind(user.sid, user.id, user.tienda_id).run().catch(() => {});
+      }
+
       const tienda = await getTiendaWithUsage(tiendaId);
 
       let productos = [];
       let papelera = [];
       if (tienda) {
-        const res = await env.DB.prepare(
-          `SELECT * FROM productos WHERE tienda_id = ? AND eliminado_en IS NULL ORDER BY orden ASC, id ASC`
-        ).bind(tienda.id).all();
-        productos = (res.results || []).map(p => ({
-          ...p,
-          etiqueta: calcularEtiquetaDescuento(p.precio, p.precio_descuento)
-        }));
-
-        const resTrash = await env.DB.prepare(
-          `SELECT * FROM productos WHERE tienda_id = ? AND eliminado_en IS NOT NULL ORDER BY eliminado_en DESC`
-        ).bind(tienda.id).all();
+        const [res, resTrash] = await Promise.all([
+          env.DB.prepare(
+            `SELECT * FROM productos WHERE tienda_id = ? AND eliminado_en IS NULL ORDER BY orden DESC, creado_en DESC, id DESC`
+          ).bind(tienda.id).all(),
+          env.DB.prepare(
+            `SELECT * FROM productos WHERE tienda_id = ? AND eliminado_en IS NOT NULL ORDER BY eliminado_en DESC`
+          ).bind(tienda.id).all()
+        ]);
+        productos = (res.results || []).map(p => {
+          const desc = sanitizeDiscount(p.precio, p.precio_descuento);
+          return {
+            ...p,
+            precio_descuento: desc,
+            etiqueta: calcularEtiquetaDescuento(p.precio, desc)
+          };
+        });
         papelera = resTrash.results || [];
       }
 
       let tiendasSuper = [];
       if (user.rol === 'superadmin') {
+        await env.DB.prepare("DELETE FROM sesiones_activas WHERE expira_en <= datetime('now')").run().catch(() => {});
         const res = await env.DB.prepare(
           `SELECT t.*,
                   (SELECT whatsapp FROM usuarios u WHERE u.tienda_id = t.id AND u.rol = 'dueno' LIMIT 1) as owner_whatsapp,
@@ -286,9 +312,9 @@ export async function onRequest({ request, params, env }) {
       const categoria = String(body.categoria || '').trim();
       const descripcion = String(body.descripcion || '').trim();
       const codigo = String(body.codigo || '').trim();
-      const precioBase = Number(body.precio || 0);
-      const precioCompraBase = tienda.limites.stock ? Number(body.precio_compra || 0) : 0;
-      const precioDescBase = Number(body.precio_descuento || 0);
+      const precioBase = Math.max(0, Number(body.precio || 0));
+      const precioCompraBase = tienda.limites.stock ? Math.max(0, Number(body.precio_compra || 0)) : 0;
+      const precioDescBase = sanitizeDiscount(precioBase, body.precio_descuento);
       const img1 = String(body.imagen_1 || '').trim();
       const img2 = String(body.imagen_2 || '').trim();
       const img3 = String(body.imagen_3 || '').trim();
@@ -308,14 +334,28 @@ export async function onRequest({ request, params, env }) {
         }
       }
 
+      // Cargar filas previas del grupo para conservar ID padre, visibilidad unificada, fotos viejas y sincronizar Stock inicial
+      let oldRows = [];
+      if (existingIds.length) {
+        const placeholders = existingIds.map(() => '?').join(',');
+        const oldRes = await env.DB.prepare(
+          `SELECT id, nombre, variante, stock, precio_compra, visible, imagen_1, imagen_2, imagen_3
+           FROM productos WHERE tienda_id = ? AND id IN (${placeholders})`
+        ).bind(tienda.id, ...existingIds).all();
+        oldRows = oldRes.results || [];
+      }
+      const oldById = new Map(oldRows.map(r => [r.id, r]));
+      const groupVisible = oldRows.length ? (oldRows.some(r => Number(r.visible) === 1) ? 1 : 0) : 1;
+
       const tieneVariantes = !!body.tiene_variantes && Array.isArray(body.variantes) && body.variantes.length > 0;
       const rowsToSave = [];
 
       if (tieneVariantes) {
-        // Si tiene fotos grupales arriba, conservar fila padre visual (sin stock) para mostrar las 3 fotos juntas en el catálogo
+        // Si tiene fotos grupales arriba, conservar fila padre visual (siempre stock 0 y precio_compra 0)
         if (img1 || img2 || img3) {
-          let parentId = null;
-          if (existingIds.length) {
+          const oldParent = oldRows.find(r => !String(r.variante || '').trim());
+          let parentId = oldParent ? oldParent.id : null;
+          if (!parentId && existingIds.length) {
             const existingParent = await env.DB.prepare(
               `SELECT id FROM productos WHERE tienda_id = ? AND LOWER(TRIM(nombre)) = LOWER(?) AND (variante IS NULL OR TRIM(variante) = '') LIMIT 1`
             ).bind(tienda.id, nombre).first();
@@ -324,6 +364,7 @@ export async function onRequest({ request, params, env }) {
           rowsToSave.push({
             id: parentId || `${tienda.slug}_p_${crypto.randomUUID().slice(0, 8)}`,
             variante: '',
+            esPadreVisual: true,
             precio: precioBase,
             precio_compra: 0,
             precio_descuento: precioDescBase,
@@ -339,9 +380,10 @@ export async function onRequest({ request, params, env }) {
         for (const v of body.variantes) {
           const vNom = String(v.variante || '').trim();
           if (!vNom) continue;
-          const vPrecio = Number(v.precio || precioBase);
-          const vCompra = tienda.limites.stock ? Number(v.precio_compra ?? precioCompraBase ?? 0) : 0;
-          const vDesc = v.precio_descuento !== undefined ? Number(v.precio_descuento || 0) : precioDescBase;
+          const vPrecio = Math.max(0, Number(v.precio || precioBase));
+          const vCompra = tienda.limites.stock ? Math.max(0, Number(v.precio_compra ?? precioCompraBase ?? 0)) : 0;
+          const rawVDesc = v.precio_descuento !== undefined ? v.precio_descuento : precioDescBase;
+          const vDesc = sanitizeDiscount(vPrecio, rawVDesc);
           const vStock = tienda.limites.stock ? Math.max(0, parseInt(v.stock ?? 0, 10) || 0) : 1;
           const vDescTxt = String(v.descripcion || '').trim() || descripcion;
           const vImg1 = String(v.imagen_1 || img1 || '').trim();
@@ -350,6 +392,7 @@ export async function onRequest({ request, params, env }) {
           rowsToSave.push({
             id: v.id ? String(v.id) : `${tienda.slug}_${crypto.randomUUID().slice(0, 8)}`,
             variante: vNom,
+            esPadreVisual: false,
             precio: vPrecio,
             precio_compra: vCompra,
             precio_descuento: vDesc,
@@ -361,7 +404,7 @@ export async function onRequest({ request, params, env }) {
             imagen_3: vImg3
           });
         }
-        const realVariants = rowsToSave.filter(r => r.variante !== '');
+        const realVariants = rowsToSave.filter(r => !r.esPadreVisual);
         if (!realVariants.length) {
           return json({ ok: false, error: 'Agrega al menos 1 variante con nombre.' }, 400);
         }
@@ -371,6 +414,7 @@ export async function onRequest({ request, params, env }) {
         rowsToSave.push({
           id: singleId,
           variante: '',
+          esPadreVisual: false,
           precio: precioBase,
           precio_compra: precioCompraBase,
           precio_descuento: precioDescBase,
@@ -387,33 +431,58 @@ export async function onRequest({ request, params, env }) {
 
       // Upsert filas activas
       for (const r of rowsToSave) {
-        const exists = await env.DB.prepare('SELECT id FROM productos WHERE id = ? AND tienda_id = ?').bind(r.id, tienda.id).first();
+        const exists = oldById.has(r.id) || !!(await env.DB.prepare('SELECT id FROM productos WHERE id = ? AND tienda_id = ?').bind(r.id, tienda.id).first());
         if (exists) {
           await env.DB.prepare(
             `UPDATE productos SET
                nombre = ?, codigo = ?, precio_compra = ?, precio = ?, precio_descuento = ?,
-               categoria = ?, variante = ?, descripcion = ?, etiqueta = ?, stock = ?,
+               categoria = ?, variante = ?, descripcion = ?, etiqueta = ?, stock = ?, visible = ?,
                imagen_1 = ?, imagen_2 = ?, imagen_3 = ?, eliminado_en = NULL, actualizado_en = datetime('now')
              WHERE id = ? AND tienda_id = ?`
           ).bind(
             nombre, codigo, r.precio_compra, r.precio, r.precio_descuento,
-            categoria, r.variante, r.descripcion, r.etiqueta, r.stock,
+            categoria, r.variante, r.descripcion, r.etiqueta, r.stock, groupVisible,
             r.imagen_1, r.imagen_2, r.imagen_3,
             r.id, tienda.id
           ).run();
+
+          // Sincronizar movimiento "Stock inicial" si existe y el producto aún no tiene otras ventas/compras
+          if (tienda.limites.stock && !r.esPadreVisual) {
+            const initMov = await env.DB.prepare(
+              `SELECT id FROM movimientos WHERE tienda_id = ? AND producto_id = ? AND notas = 'Stock inicial' LIMIT 1`
+            ).bind(tienda.id, r.id).first();
+            if (initMov) {
+              const otherMov = await env.DB.prepare(
+                `SELECT id FROM movimientos WHERE tienda_id = ? AND producto_id = ? AND id != ? LIMIT 1`
+              ).bind(tienda.id, r.id, initMov.id).first();
+              if (!otherMov) {
+                if (r.stock > 0 && r.precio_compra > 0) {
+                  const nomMov = r.variante ? `${nombre} (${r.variante})` : nombre;
+                  const totalGasto = -(r.stock * r.precio_compra);
+                  await env.DB.prepare(
+                    `UPDATE movimientos SET nombre_producto = ?, unidades = ?, monto_unitario = ?, ganancia_fila = ? WHERE id = ? AND tienda_id = ?`
+                  ).bind(nomMov, r.stock, r.precio_compra, totalGasto, initMov.id, tienda.id).run();
+                } else {
+                  await env.DB.prepare(
+                    `DELETE FROM movimientos WHERE id = ? AND tienda_id = ?`
+                  ).bind(initMov.id, tienda.id).run();
+                }
+              }
+            }
+          }
         } else {
           await env.DB.prepare(
             `INSERT INTO productos (id, tienda_id, nombre, codigo, precio_compra, precio, precio_descuento,
              categoria, variante, descripcion, etiqueta, stock, visible, imagen_1, imagen_2, imagen_3, orden, eliminado_en)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, (SELECT COALESCE(MAX(orden),0)+1 FROM productos WHERE tienda_id = ?), NULL)`
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT COALESCE(MAX(orden),0)+1 FROM productos WHERE tienda_id = ?), NULL)`
           ).bind(
             r.id, tienda.id, nombre, codigo, r.precio_compra, r.precio, r.precio_descuento,
-            categoria, r.variante, r.descripcion, r.etiqueta, r.stock,
+            categoria, r.variante, r.descripcion, r.etiqueta, r.stock, groupVisible,
             r.imagen_1, r.imagen_2, r.imagen_3, tienda.id
           ).run();
 
           // Registrar gasto inicial automáticamente en Plan 2 y 3 si el producto/variante nuevo entra con stock y precio de compra
-          if (tienda.limites.stock && r.stock > 0 && r.precio_compra > 0) {
+          if (tienda.limites.stock && !r.esPadreVisual && r.stock > 0 && r.precio_compra > 0) {
             const hoy = new Date().toISOString().slice(0, 10);
             const mid = `${tienda.slug}_init_${crypto.randomUUID().slice(0, 8)}`;
             const nomMov = r.variante ? `${nombre} (${r.variante})` : nombre;
@@ -426,11 +495,40 @@ export async function onRequest({ request, params, env }) {
         }
       }
 
-      // Eliminar filas que ya no pertenecen al grupo (ej: variante removida o fila padre vieja)
+      // Eliminar filas que ya no pertenecen al grupo (y limpiar su "Stock inicial" si nunca tuvo otras ventas/compras)
       for (const oldId of existingIds) {
         if (!keptIds.has(oldId)) {
           await env.DB.prepare('DELETE FROM productos WHERE id = ? AND tienda_id = ?').bind(oldId, tienda.id).run();
+          if (tienda.limites.stock) {
+            const initMov = await env.DB.prepare(
+              `SELECT id FROM movimientos WHERE tienda_id = ? AND producto_id = ? AND notas = 'Stock inicial' LIMIT 1`
+            ).bind(tienda.id, oldId).first();
+            if (initMov) {
+              const otherMov = await env.DB.prepare(
+                `SELECT id FROM movimientos WHERE tienda_id = ? AND producto_id = ? AND id != ? LIMIT 1`
+              ).bind(tienda.id, oldId, initMov.id).first();
+              if (!otherMov) {
+                await env.DB.prepare('DELETE FROM movimientos WHERE id = ? AND tienda_id = ?').bind(initMov.id, tienda.id).run();
+              }
+            }
+          }
         }
+      }
+
+      // Borrar de R2 solo las fotos viejas que ya no usa ninguna fila de la tienda
+      const newUrls = new Set();
+      for (const r of rowsToSave) {
+        [r.imagen_1, r.imagen_2, r.imagen_3].forEach(u => { if (u) newUrls.add(u); });
+      }
+      const removedUrls = [];
+      for (const old of oldRows) {
+        [old.imagen_1, old.imagen_2, old.imagen_3].forEach(u => {
+          const clean = String(u || '').trim();
+          if (clean && !newUrls.has(clean)) removedUrls.push(clean);
+        });
+      }
+      if (removedUrls.length) {
+        await deleteUnusedR2Urls(removedUrls, tienda.id, env);
       }
 
       return json({ ok: true, count: rowsToSave.length });
@@ -483,9 +581,26 @@ export async function onRequest({ request, params, env }) {
       if (action === 'restaurar' && method === 'POST') {
         const body = await request.json().catch(() => ({}));
         const tiendaId = await resolveTiendaId(body.tienda_id);
+        const tienda = await getTiendaWithUsage(tiendaId);
+        if (!tienda) return json({ ok: false, error: 'Tienda no encontrada' }, 404);
+
+        const prod = await env.DB.prepare(
+          'SELECT id, nombre FROM productos WHERE id = ? AND tienda_id = ? LIMIT 1'
+        ).bind(prodId, tienda.id).first();
+        if (!prod) return json({ ok: false, error: 'Producto no encontrado' }, 404);
+
+        if (user.rol !== 'superadmin' && tienda.limites.maxProductos > 0) {
+          const sameGroupActive = await env.DB.prepare(
+            'SELECT id FROM productos WHERE tienda_id = ? AND eliminado_en IS NULL AND LOWER(TRIM(nombre)) = LOWER(TRIM(?)) LIMIT 1'
+          ).bind(tienda.id, prod.nombre).first();
+          if (!sameGroupActive && tienda.uso.productos >= tienda.limites.maxProductos) {
+            return json({ ok: false, error: `Tu plan ${tienda.limites.nombre} permite máximo ${tienda.limites.maxProductos} productos activos.` }, 403);
+          }
+        }
+
         await env.DB.prepare(
           `UPDATE productos SET eliminado_en = NULL, actualizado_en = datetime('now') WHERE id = ? AND tienda_id = ?`
-        ).bind(prodId, tiendaId).run();
+        ).bind(prodId, tienda.id).run();
         return json({ ok: true });
       }
 
@@ -499,7 +614,7 @@ export async function onRequest({ request, params, env }) {
 
         await env.DB.prepare('DELETE FROM productos WHERE id = ? AND tienda_id = ?').bind(prodId, tiendaId).run();
         const urls = [existing.imagen_1, existing.imagen_2, existing.imagen_3].filter(Boolean);
-        if (urls.length) await deleteR2Urls(urls, tiendaId, env);
+        if (urls.length) await deleteUnusedR2Urls(urls, tiendaId, env);
         return json({ ok: true });
       }
     }
@@ -539,7 +654,7 @@ export async function onRequest({ request, params, env }) {
         existing.id
       ).run();
 
-      if (oldRemoved.length) await deleteR2Urls(oldRemoved, existing.id, env);
+      if (oldRemoved.length) await deleteUnusedR2Urls(oldRemoved, existing.id, env);
       const updated = await getTiendaWithUsage(existing.id);
       return json({ ok: true, tienda: updated });
     }
@@ -548,6 +663,7 @@ export async function onRequest({ request, params, env }) {
     if (path === 'movimientos' && method === 'GET') {
       const reqTid = url.searchParams.get('tienda_id');
       const mes = url.searchParams.get('mes') || new Date().toISOString().slice(0, 7);
+      const verTodos = url.searchParams.get('todos') === '1';
       const tiendaId = await resolveTiendaId(reqTid);
       const tienda = await getTiendaWithUsage(tiendaId);
       if (!tienda) return json({ ok: false, error: 'Tienda no encontrada' }, 404);
@@ -555,29 +671,34 @@ export async function onRequest({ request, params, env }) {
         return json({ ok: false, error: 'Disponible en Plan Medio y Pro.' }, 403);
       }
 
-      const listRes = await env.DB.prepare(
-        `SELECT * FROM movimientos WHERE tienda_id = ? ORDER BY fecha DESC, creado_en DESC LIMIT 200`
-      ).bind(tienda.id).all();
-
-      const mesRes = await env.DB.prepare(
-        `SELECT
-           COALESCE(SUM(CASE WHEN accion = 'venta' THEN unidades * monto_unitario ELSE 0 END), 0) as ventas_mes,
-           COALESCE(SUM(CASE WHEN accion = 'compra' THEN unidades * monto_unitario ELSE 0 END), 0) as compras_mes,
-           COALESCE(SUM(ganancia_fila), 0) as ganancia_mes
-         FROM movimientos WHERE tienda_id = ? AND substr(fecha, 1, 7) = ?`
-      ).bind(tienda.id, mes).first();
-
-      const totRes = await env.DB.prepare(
-        `SELECT
-           COALESCE(SUM(CASE WHEN accion = 'venta' THEN unidades * monto_unitario ELSE 0 END), 0) as ventas_total,
-           COALESCE(SUM(CASE WHEN accion = 'compra' THEN unidades * monto_unitario ELSE 0 END), 0) as compras_total,
-           COALESCE(SUM(ganancia_fila), 0) as ganancia_total
-         FROM movimientos WHERE tienda_id = ?`
-      ).bind(tienda.id).first();
+      const [listRes, mesRes, totRes] = await Promise.all([
+        verTodos
+          ? env.DB.prepare(
+              `SELECT * FROM movimientos WHERE tienda_id = ? ORDER BY fecha DESC, creado_en DESC LIMIT 200`
+            ).bind(tienda.id).all()
+          : env.DB.prepare(
+              `SELECT * FROM movimientos WHERE tienda_id = ? AND substr(fecha, 1, 7) = ? ORDER BY fecha DESC, creado_en DESC`
+            ).bind(tienda.id, mes).all(),
+        env.DB.prepare(
+          `SELECT
+             COALESCE(SUM(CASE WHEN accion = 'venta' THEN unidades * monto_unitario ELSE 0 END), 0) as ventas_mes,
+             COALESCE(SUM(CASE WHEN accion = 'compra' THEN unidades * monto_unitario ELSE 0 END), 0) as compras_mes,
+             COALESCE(SUM(ganancia_fila), 0) as ganancia_mes
+           FROM movimientos WHERE tienda_id = ? AND substr(fecha, 1, 7) = ?`
+        ).bind(tienda.id, mes).first(),
+        env.DB.prepare(
+          `SELECT
+             COALESCE(SUM(CASE WHEN accion = 'venta' THEN unidades * monto_unitario ELSE 0 END), 0) as ventas_total,
+             COALESCE(SUM(CASE WHEN accion = 'compra' THEN unidades * monto_unitario ELSE 0 END), 0) as compras_total,
+             COALESCE(SUM(ganancia_fila), 0) as ganancia_total
+           FROM movimientos WHERE tienda_id = ?`
+        ).bind(tienda.id).first()
+      ]);
 
       return json({
         ok: true,
         mes,
+        todos: verTodos,
         movimientos: listRes.results || [],
         resumen: {
           ventas_mes: Number(mesRes?.ventas_mes || 0),
@@ -603,19 +724,35 @@ export async function onRequest({ request, params, env }) {
       if (accion !== 'compra' && accion !== 'venta') {
         return json({ ok: false, error: 'Acción inválida (compra o venta).' }, 400);
       }
-      const unidades = Number(body.unidades || 0);
+      const unidades = Math.round(Number(body.unidades || 0));
       const montoUnit = Number(body.monto_unitario || 0);
-      if (unidades <= 0) return json({ ok: false, error: 'Las unidades deben ser mayores a 0.' }, 400);
+      if (!Number.isFinite(unidades) || unidades < 1) {
+        return json({ ok: false, error: 'Las unidades deben ser al menos 1.' }, 400);
+      }
+      if (!Number.isFinite(montoUnit) || montoUnit < 0) {
+        return json({ ok: false, error: 'El precio o costo no puede ser negativo.' }, 400);
+      }
 
       const productoId = String(body.producto_id || '').trim();
       let nombreProd = String(body.nombre_producto || '').trim();
       if (productoId) {
         const prod = await env.DB.prepare(
-          'SELECT id, nombre, variante FROM productos WHERE id = ? AND tienda_id = ?'
+          'SELECT id, nombre, variante, stock FROM productos WHERE id = ? AND tienda_id = ?'
         ).bind(productoId, tienda.id).first();
         if (prod) {
+          if (!String(prod.variante || '').trim()) {
+            const hasRealVars = await env.DB.prepare(
+              `SELECT id FROM productos WHERE tienda_id = ? AND eliminado_en IS NULL AND LOWER(TRIM(nombre)) = LOWER(TRIM(?)) AND TRIM(COALESCE(variante, '')) != '' LIMIT 1`
+            ).bind(tienda.id, prod.nombre).first();
+            if (hasRealVars) {
+              return json({ ok: false, error: 'Selecciona una variante específica para registrar la venta o compra.' }, 400);
+            }
+          }
+          if (accion === 'venta' && Number(prod.stock || 0) < unidades) {
+            return json({ ok: false, error: `Stock insuficiente (disponible: ${Number(prod.stock || 0)}).` }, 400);
+          }
           nombreProd = prod.variante ? `${prod.nombre} (${prod.variante})` : prod.nombre;
-          const delta = accion === 'compra' ? Math.round(unidades) : -Math.round(unidades);
+          const delta = accion === 'compra' ? unidades : -unidades;
           await env.DB.prepare(
             "UPDATE productos SET stock = MAX(0, stock + ?), actualizado_en = datetime('now') WHERE id = ?"
           ).bind(delta, prod.id).run();
@@ -632,6 +769,62 @@ export async function onRequest({ request, params, env }) {
       ).bind(mid, tienda.id, fecha, accion, productoId, nombreProd || 'Movimiento', unidades, montoUnit, gananciaFila, String(body.notas || '').trim()).run();
 
       return json({ ok: true, id: mid }, 201);
+    }
+
+    if (routeParts[0] === 'movimientos' && routeParts.length === 2 && method === 'PUT') {
+      const mid = decodeURIComponent(routeParts[1]);
+      const body = await request.json();
+      const tiendaId = await resolveTiendaId(body.tienda_id);
+      const mov = await env.DB.prepare('SELECT * FROM movimientos WHERE id = ? AND tienda_id = ?').bind(mid, tiendaId).first();
+      if (!mov) return json({ ok: false, error: 'Movimiento no encontrado' }, 404);
+
+      const accion = String(body.accion || mov.accion || '').toLowerCase();
+      if (accion !== 'compra' && accion !== 'venta') {
+        return json({ ok: false, error: 'Acción inválida (compra o venta).' }, 400);
+      }
+      const unidades = Math.round(Number(body.unidades ?? mov.unidades ?? 0));
+      const montoUnit = Number(body.monto_unitario ?? mov.monto_unitario ?? 0);
+      if (!Number.isFinite(unidades) || unidades < 1) {
+        return json({ ok: false, error: 'Las unidades deben ser al menos 1.' }, 400);
+      }
+      if (!Number.isFinite(montoUnit) || montoUnit < 0) {
+        return json({ ok: false, error: 'El precio o costo no puede ser negativo.' }, 400);
+      }
+
+      const fecha = String(body.fecha || mov.fecha).slice(0, 10);
+      const notas = String(body.notas ?? mov.notas ?? '').trim();
+      const gananciaFila = accion === 'venta' ? unidades * montoUnit : -(unidades * montoUnit);
+
+      if (mov.producto_id) {
+        const prod = await env.DB.prepare(
+          'SELECT id, stock FROM productos WHERE id = ? AND tienda_id = ?'
+        ).bind(mov.producto_id, tiendaId).first();
+        if (prod) {
+          const oldEffect = mov.accion === 'compra' ? Math.round(Number(mov.unidades || 0)) : -Math.round(Number(mov.unidades || 0));
+          const newEffect = accion === 'compra' ? unidades : -unidades;
+          const delta = newEffect - oldEffect;
+          if (delta < 0 && (Number(prod.stock || 0) + delta) < 0) {
+            return json({ ok: false, error: `No hay stock suficiente para ese ajuste (disponible: ${Number(prod.stock || 0)}).` }, 400);
+          }
+          if (delta !== 0) {
+            await env.DB.prepare(
+              "UPDATE productos SET stock = MAX(0, stock + ?), actualizado_en = datetime('now') WHERE id = ? AND tienda_id = ?"
+            ).bind(delta, prod.id, tiendaId).run();
+          }
+          if (mov.notas === 'Stock inicial' && accion === 'compra') {
+            await env.DB.prepare(
+              "UPDATE productos SET precio_compra = ?, actualizado_en = datetime('now') WHERE id = ? AND tienda_id = ?"
+            ).bind(montoUnit, prod.id, tiendaId).run();
+          }
+        }
+      }
+
+      await env.DB.prepare(
+        `UPDATE movimientos SET fecha = ?, accion = ?, unidades = ?, monto_unitario = ?, ganancia_fila = ?, notas = ?
+         WHERE id = ? AND tienda_id = ?`
+      ).bind(fecha, accion, unidades, montoUnit, gananciaFila, notas, mid, tiendaId).run();
+
+      return json({ ok: true });
     }
 
     if (routeParts[0] === 'movimientos' && routeParts.length === 2 && method === 'DELETE') {

@@ -12,8 +12,8 @@
   <link id="manifestLink" rel="manifest" href="/admin/manifest.json">
   <link id="faviconLink" rel="icon" type="image/svg+xml" href="/admin/icon.svg">
   <link id="appleIconLink" rel="apple-touch-icon" href="/admin/icon.svg">
-  <link rel="stylesheet" href="/admin/admin.css?v=7">
-  <script src="/admin/admin.js?v=7" defer></script>
+  <link rel="stylesheet" href="/admin/admin.css?v=8">
+  <script src="/admin/admin.js?v=8" defer></script>
 </head>
 <body>
   <div id="bannerOffline" class="banner-offline oculto" role="alert">
@@ -280,6 +280,17 @@
             </div>
           </div>
         </div>
+
+        <div class="card-seccion">
+          <div class="super-header-row">
+            <h3>Movimientos</h3>
+            <select id="finFiltroLista" style="min-height:36px;padding:5px 10px;border:1.5px solid var(--borde);border-radius:10px;background:#fff;font-size:13px;font-weight:600;">
+              <option value="mes">Solo este mes</option>
+              <option value="todos">Últimos 200</option>
+            </select>
+          </div>
+          <div id="listaMovimientosFin"></div>
+        </div>
       </div>
     </main>
 
@@ -482,10 +493,11 @@
   <div id="modalMov" class="modal-overlay oculto" role="dialog" aria-modal="true">
     <div class="modal-dialogo">
       <div class="modal-dialogo-head">
-        <h2>Venta / Compra</h2>
+        <h2 id="movModalTitulo">Venta / Compra</h2>
         <button id="btnCerrarModalMov" type="button" class="btn-cerrar-x" aria-label="Cerrar">×</button>
       </div>
       <form id="formMov" class="form-vertical" novalidate>
+        <input id="movEditId" type="hidden">
         <input id="movProdId" type="hidden">
         <div class="ts-top" style="background:var(--fondo);padding:10px;border-radius:12px;">
           <img id="movProdImg" class="ts-logo" src="/admin/icon.svg" alt="" style="border-radius:10px;">
