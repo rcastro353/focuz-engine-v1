@@ -287,10 +287,31 @@ window.initFocuz = function(tienda, productosRows) {
         document.getElementById('favicon').href = window.config.favicon;
     }
 
+    const safeSocial = (raw, net) => {
+        let v = String(raw || '').trim();
+        if (!v || /^(javascript|data|vbscript|file):/i.test(v)) return '';
+        if (v.startsWith('@')) {
+            const h = v.slice(1).replace(/[^a-zA-Z0-9._-]/g, '');
+            if (!h) return '';
+            if (net === 'instagram') return `https://instagram.com/${h}`;
+            if (net === 'tiktok') return `https://tiktok.com/@${h}`;
+            if (net === 'facebook') return `https://facebook.com/${h}`;
+            return '';
+        }
+        if (!/^https?:\/\//i.test(v)) v = `https://${v.replace(/^\/+/, '')}`;
+        try {
+            const u = new URL(v);
+            return (u.protocol === 'https:' || u.protocol === 'http:') ? u.href : '';
+        } catch { return ''; }
+    };
+
+    const fbUrl = safeSocial(window.config.facebook, 'facebook');
+    const igUrl = safeSocial(window.config.instagram, 'instagram');
+    const ttUrl = safeSocial(window.config.tiktok, 'tiktok');
     let socHTML = '';
-    if (window.config.facebook) socHTML += `<a href="${window.escapeHtml(window.config.facebook)}" target="_blank" rel="noopener" aria-label="Facebook">${SVG_FB}</a>`;
-    if (window.config.instagram) socHTML += `<a href="${window.escapeHtml(window.config.instagram)}" target="_blank" rel="noopener" aria-label="Instagram">${SVG_IG}</a>`;
-    if (window.config.tiktok) socHTML += `<a href="${window.escapeHtml(window.config.tiktok)}" target="_blank" rel="noopener" aria-label="TikTok">${SVG_TT}</a>`;
+    if (fbUrl) socHTML += `<a href="${window.escapeHtml(fbUrl)}" target="_blank" rel="noopener" aria-label="Facebook">${SVG_FB}</a>`;
+    if (igUrl) socHTML += `<a href="${window.escapeHtml(igUrl)}" target="_blank" rel="noopener" aria-label="Instagram">${SVG_IG}</a>`;
+    if (ttUrl) socHTML += `<a href="${window.escapeHtml(ttUrl)}" target="_blank" rel="noopener" aria-label="TikTok">${SVG_TT}</a>`;
     if (document.getElementById('socials')) {
         document.getElementById('socials').innerHTML = socHTML;
     }

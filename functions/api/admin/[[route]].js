@@ -4,6 +4,8 @@ import {
   sanitizeDiscount,
   calcularEtiquetaDescuento,
   normalizePhone,
+  normalizeSocialUrl,
+  detectImageType,
   hashPassword,
   json,
   r2KeyFromUrl,
@@ -281,8 +283,11 @@ export async function onRequest({ request, params, env }) {
         }
       }
 
-      const contentType = request.headers.get('Content-Type') || 'image/webp';
-      const ext = contentType.includes('png') ? 'png' : (contentType.includes('jpeg') || contentType.includes('jpg') ? 'jpg' : 'webp');
+      const imgInfo = detectImageType(bytes);
+      if (!imgInfo) {
+        return json({ ok: false, error: 'Solo se permiten imágenes válidas (WebP, PNG o JPG).' }, 400);
+      }
+      const { ext, contentType } = imgInfo;
       const rand = crypto.randomUUID().slice(0, 10);
       const key = kind === 'pago'
         ? `pagos-sistema/${tienda.slug}/pago-${Date.now()}-${rand}.${ext}`
@@ -327,6 +332,16 @@ export async function onRequest({ request, params, env }) {
       const img3 = String(body.imagen_3 || '').trim();
       const existingIds = Array.isArray(body.existing_ids) ? body.existing_ids.filter(Boolean) : [];
       const isNewGroup = existingIds.length === 0;
+
+      // Evitar colisión accidental con otro producto existente que tenga exactamente el mismo nombre
+      const sameNameRows = await env.DB.prepare(
+        `SELECT id FROM productos WHERE tienda_id = ? AND eliminado_en IS NULL AND LOWER(TRIM(nombre)) = LOWER(TRIM(?))`
+      ).bind(tienda.id, nombre).all();
+      const existingSet = new Set(existingIds);
+      const hasConflict = (sameNameRows.results || []).some(r => !existingSet.has(r.id));
+      if (hasConflict) {
+        return json({ ok: false, error: `Ya existe otro producto llamado "${nombre}". Edita el existente o usa un nombre distinto.` }, 409);
+      }
 
       if (user.rol !== 'superadmin') {
         if (isNewGroup && tienda.limites.maxProductos > 0 && tienda.uso.productos >= tienda.limites.maxProductos) {
@@ -384,10 +399,19 @@ export async function onRequest({ request, params, env }) {
           });
         }
 
+        const seenVarNames = new Set();
         for (const v of body.variantes) {
           const vNom = String(v.variante || '').trim();
           if (!vNom) continue;
+          const vKey = vNom.toLowerCase();
+          if (seenVarNames.has(vKey)) {
+            return json({ ok: false, error: `Tienes dos variantes con el mismo nombre ("${vNom}"). Usa nombres distintos.` }, 400);
+          }
+          seenVarNames.add(vKey);
           const vPrecio = Math.max(0, Number(v.precio || precioBase));
+          if (vPrecio <= 0) {
+            return json({ ok: false, error: `El precio de venta de "${vNom}" debe ser mayor a 0.` }, 400);
+          }
           const vCompra = tienda.limites.stock ? Math.max(0, Number(v.precio_compra ?? precioCompraBase ?? 0)) : 0;
           const rawVDesc = v.precio_descuento !== undefined ? v.precio_descuento : precioDescBase;
           const vDesc = sanitizeDiscount(vPrecio, rawVDesc);
@@ -416,6 +440,9 @@ export async function onRequest({ request, params, env }) {
           return json({ ok: false, error: 'Agrega al menos 1 variante con nombre.' }, 400);
         }
       } else {
+        if (precioBase <= 0) {
+          return json({ ok: false, error: 'El precio de venta debe ser mayor a 0.' }, 400);
+        }
         const singleId = existingIds[0] || `${tienda.slug}_${crypto.randomUUID().slice(0, 8)}`;
         const stock = tienda.limites.stock ? Math.max(0, parseInt(body.stock ?? 0, 10) || 0) : 1;
         rowsToSave.push({
@@ -654,9 +681,9 @@ export async function onRequest({ request, params, env }) {
         normalizePhone(body.celular || existing.celular),
         String(body.color_principal || existing.color_principal || '#7FB5B5').trim(),
         String(body.mensaje_base ?? existing.mensaje_base ?? '').trim(),
-        String(body.facebook ?? existing.facebook ?? '').trim(),
-        String(body.instagram ?? existing.instagram ?? '').trim(),
-        String(body.tiktok ?? existing.tiktok ?? '').trim(),
+        normalizeSocialUrl(body.facebook ?? existing.facebook ?? '', 'facebook'),
+        normalizeSocialUrl(body.instagram ?? existing.instagram ?? '', 'instagram'),
+        normalizeSocialUrl(body.tiktok ?? existing.tiktok ?? '', 'tiktok'),
         newPortada, newFavicon, newSplash,
         existing.id
       ).run();

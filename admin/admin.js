@@ -30,9 +30,19 @@
     uploadSlotIndex: 0,
     assetKind: 'logo',
     pagoCapturaUrl: '',
+    subiendoFotos: 0,
     deferredPrompt: null,
     toastTimer: null
   };
+
+  function setSubiendoFoto(delta) {
+    state.subiendoFotos = Math.max(0, state.subiendoFotos + delta);
+    const btn = $('btnGuardarProducto');
+    if (btn) {
+      btn.disabled = state.subiendoFotos > 0;
+      btn.textContent = state.subiendoFotos > 0 ? 'Subiendo fotos…' : 'Guardar';
+    }
+  }
 
   function esc(str) {
     return String(str ?? '')
@@ -1119,6 +1129,9 @@
     $('btnCancelarSeleccion').addEventListener('click', cancelarSeleccion);
     $('btnBorrarSeleccion').addEventListener('click', async () => {
       if (!state.seleccionados.size) return;
+      const btn = $('btnBorrarSeleccion');
+      if (btn.disabled) return;
+      btn.disabled = true;
       const grupos = agruparProductos(state.productos);
       const ids = [];
       grupos.forEach(g => { if (state.seleccionados.has(g.nombre)) ids.push(...g.ids); });
@@ -1131,6 +1144,7 @@
         await cargarBootstrap();
         toast('Enviados a la papelera');
       } catch (err) { toast(err.message); }
+      finally { btn.disabled = false; }
     });
 
     // Acciones en lista de productos (ojito, basurero SIN confirmación, editar)
@@ -1145,8 +1159,10 @@
       }
       const btnVis = e.target.closest('.btn-toggle-vis');
       if (btnVis) {
+        if (btnVis.disabled) return;
         const g = grupos.find(x => x.nombre === btnVis.dataset.grupo);
         if (!g) return;
+        btnVis.disabled = true;
         const nuevoVis = Number(btnVis.dataset.vis) === 1 ? 0 : 1;
         try {
           await api('/api/admin/productos/grupo-visible', {
@@ -1157,6 +1173,7 @@
           pintarListaProductos();
           toast(nuevoVis ? 'Visible en catálogo' : 'Ocultado del catálogo');
         } catch (err) { toast(err.message); }
+        finally { btnVis.disabled = false; }
         return;
       }
       const btnEdit = e.target.closest('.btn-edit-prod');
@@ -1167,8 +1184,10 @@
       }
       const btnDel = e.target.closest('.btn-del-prod');
       if (btnDel) {
+        if (btnDel.disabled) return;
         const g = grupos.find(x => x.nombre === btnDel.dataset.grupo);
         if (!g) return;
+        btnDel.disabled = true;
         try {
           await api('/api/admin/productos/bulk-delete', {
             method: 'POST',
@@ -1177,6 +1196,7 @@
           await cargarBootstrap();
           toast('Enviado a la papelera');
         } catch (err) { toast(err.message); }
+        finally { btnDel.disabled = false; }
       }
     });
 
@@ -1184,6 +1204,8 @@
     $('listaPapelera').addEventListener('click', async (e) => {
       const btnRest = e.target.closest('.btn-restaurar-prod');
       if (btnRest) {
+        if (btnRest.disabled) return;
+        btnRest.disabled = true;
         try {
           await api(`/api/admin/productos/${encodeURIComponent(btnRest.dataset.id)}/restaurar`, {
             method: 'POST',
@@ -1192,16 +1214,20 @@
           await cargarBootstrap();
           toast('Producto restaurado');
         } catch (err) { toast(err.message); }
+        finally { btnRest.disabled = false; }
         return;
       }
       const btnPerm = e.target.closest('.btn-borrar-perm');
       if (btnPerm) {
+        if (btnPerm.disabled) return;
         if (!confirm('¿Eliminar permanentemente este producto y sus fotos?')) return;
+        btnPerm.disabled = true;
         try {
           await api(`/api/admin/productos/${encodeURIComponent(btnPerm.dataset.id)}/permanente?tienda_id=${state.tienda.id}`, { method: 'DELETE' });
           await cargarBootstrap();
           toast('Eliminado definitivamente');
         } catch (err) { toast(err.message); }
+        finally { btnPerm.disabled = false; }
       }
     });
 
@@ -1308,6 +1334,7 @@
       if (!files.length) return;
       const v = state.modalVariantes[state.varPhotoIndex];
       if (!v) return;
+      setSubiendoFoto(1);
       toast(`Subiendo ${files.length} foto${files.length > 1 ? 's' : ''} de variante…`);
       try {
         for (let i = 0; i < files.length; i++) {
@@ -1317,6 +1344,7 @@
         }
         toast(files.length > 1 ? `${files.length} fotos listas` : 'Foto lista');
       } catch (err) { toast(err.message); }
+      finally { setSubiendoFoto(-1); }
     });
 
     $('inputFotoVariante').addEventListener('change', async (e) => {
@@ -1324,6 +1352,7 @@
       if (!file) return;
       const v = state.modalVariantes[state.varPhotoIndex];
       if (!v) return;
+      setSubiendoFoto(1);
       toast('Subiendo foto de variante…');
       try {
         const url = await subirImagenR2(file, 'producto', 900);
@@ -1331,6 +1360,7 @@
         renderVariantesModal();
         toast('Foto lista');
       } catch (err) { toast(err.message); }
+      finally { setSubiendoFoto(-1); }
     });
 
     $('btnNuevoProducto').addEventListener('click', () => abrirModalProducto(null));
@@ -1414,6 +1444,7 @@
     $('inputFotoMultiple').addEventListener('change', async (e) => {
       const files = Array.from(e.target.files || []).slice(0, 3);
       if (!files.length) return;
+      setSubiendoFoto(1);
       toast(`Subiendo ${files.length} foto${files.length > 1 ? 's' : ''}…`);
       try {
         for (let i = 0; i < files.length; i++) {
@@ -1423,11 +1454,13 @@
         }
         toast(files.length > 1 ? `${files.length} fotos listas` : 'Foto lista');
       } catch (err) { toast(err.message); }
+      finally { setSubiendoFoto(-1); }
     });
 
     $('inputFotoArchivo').addEventListener('change', async (e) => {
       const file = e.target.files?.[0];
       if (!file) return;
+      setSubiendoFoto(1);
       toast('Subiendo foto…');
       try {
         const url = await subirImagenR2(file, 'producto', 900);
@@ -1435,10 +1468,15 @@
         renderGridFotos();
         toast('Foto lista');
       } catch (err) { toast(err.message); }
+      finally { setSubiendoFoto(-1); }
     });
 
     $('formProducto').addEventListener('submit', async (e) => {
       e.preventDefault();
+      if (state.subiendoFotos > 0) {
+        toast('Espera a que terminen de subir las fotos…');
+        return;
+      }
       $('formError').classList.add('oculto');
       $('btnGuardarProducto').disabled = true;
       try {
@@ -1466,7 +1504,7 @@
       } catch (err) {
         $('formError').textContent = err.message;
         $('formError').classList.remove('oculto');
-      } finally { $('btnGuardarProducto').disabled = false; }
+      } finally { $('btnGuardarProducto').disabled = state.subiendoFotos > 0; }
     });
 
     // Vender / Comprar (al toque)
@@ -1534,21 +1572,26 @@
         return;
       }
       const btnDel = e.target.closest('.btn-del-mov');
-      if (!btnDel || !confirm('¿Eliminar este movimiento y revertir el stock?')) return;
+      if (!btnDel || btnDel.disabled || !confirm('¿Eliminar este movimiento y revertir el stock?')) return;
+      btnDel.disabled = true;
       try {
         await api(`/api/admin/movimientos/${encodeURIComponent(btnDel.dataset.id)}?tienda_id=${state.tienda.id}`, { method: 'DELETE' });
         await cargarBootstrap();
         await cargarMovimientosYFinanzas();
         toast('Movimiento eliminado');
       } catch (err) { toast(err.message); }
+      finally { btnDel.disabled = false; }
     };
     if ($('listaMovimientos')) $('listaMovimientos').addEventListener('click', onClickListaMov);
     if ($('listaMovimientosFin')) $('listaMovimientosFin').addEventListener('click', onClickListaMov);
 
     // Configuración: Categorías CRUD
     $('btnCfgAgregarCat').addEventListener('click', async () => {
+      const btn = $('btnCfgAgregarCat');
+      if (btn.disabled) return;
       const val = $('cfgNuevaCatInput').value.trim();
       if (!val) return;
+      btn.disabled = true;
       try {
         await api('/api/admin/categorias', {
           method: 'POST',
@@ -1558,6 +1601,7 @@
         await cargarBootstrap();
         toast('Categoría agregada');
       } catch (err) { toast(err.message); }
+      finally { btn.disabled = false; }
     });
 
     $('cfgListaCats').addEventListener('click', async (e) => {
@@ -1723,6 +1767,7 @@
     $('inputPagoCaptura').addEventListener('change', async (e) => {
       const file = e.target.files?.[0];
       if (!file) return;
+      $('btnGuardarPago').disabled = true;
       toast('Subiendo comprobante…');
       try {
         const prevUrl = state.pagoCapturaUrl;
@@ -1742,17 +1787,20 @@
         }
         toast('Comprobante listo');
       } catch (err) { toast(err.message); }
+      finally { $('btnGuardarPago').disabled = false; }
     });
 
     $('pagoHistorialList').addEventListener('click', async (e) => {
       const btn = e.target.closest('.btn-del-pago');
-      if (!btn || !confirm('¿Eliminar este registro de pago? (Si hace falta, ajusta la fecha de vencimiento en Editar tienda).')) return;
+      if (!btn || btn.disabled || !confirm('¿Eliminar este registro de pago? (Si hace falta, ajusta la fecha de vencimiento en Editar tienda).')) return;
+      btn.disabled = true;
       try {
         await api(`/api/admin/super/pagos/${encodeURIComponent(btn.dataset.pid)}`, { method: 'DELETE' });
         const t = state.tiendasSuper.find(x => x.id === Number($('pagoTiendaId').value));
         if (t) await abrirModalPago(t);
         toast('Pago eliminado');
       } catch (err) { toast(err.message); }
+      finally { btn.disabled = false; }
     });
 
     $('formPago').addEventListener('submit', async (e) => {
