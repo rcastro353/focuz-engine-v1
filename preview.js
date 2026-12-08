@@ -52,7 +52,7 @@
                 <label class="pv-photo-box d-flex flex-column align-items-center justify-content-center text-center p-2" for="${idInput}">
                     <img id="${idThumb}" class="pv-photo-thumb d-none" alt="Vista previa">
                     <div id="${idThumb}-empty" class="pv-photo-empty">
-                        <i class="fas fa-camera fa-lg mb-1"></i>
+                        <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" class="mb-1" aria-hidden="true"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
                         <div class="small fw-semibold">${label}${obligatorio ? ' *' : ''}</div>
                         <div style="font-size:11px;opacity:.7">${obligatorio ? 'Toca para subir' : 'Opcional'}</div>
                     </div>
@@ -183,7 +183,7 @@
                                     <label class="pv-photo-box d-flex flex-column align-items-center justify-content-center text-center p-2" for="pv-logo-input" style="min-height:92px;">
                                         <img id="pv-logo-thumb" class="pv-photo-thumb d-none" style="height:92px;object-fit:contain;" alt="Logo">
                                         <div id="pv-logo-thumb-empty" class="pv-photo-empty">
-                                            <i class="fas fa-image fa-lg mb-1"></i>
+                                            <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" class="mb-1" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/></svg>
                                             <div class="small fw-semibold">Subir logo</div>
                                         </div>
                                     </label>
@@ -369,7 +369,7 @@
                 hero.style.backgroundImage = `linear-gradient(135deg, ${color}, ${color}bb)`;
                 hero.innerHTML = state.logo
                     ? `<div class="pv-hero-logo-wrap"><img src="${state.logo}" class="pv-hero-logo" alt="Logo"></div>`
-                    : `<div class="pv-hero-logo-wrap"><div class="text-center" style="color:var(--text-on-primary)"><i class="fas fa-store fa-3x mb-2" style="opacity:.9"></i></div></div>`;
+                    : `<div class="pv-hero-logo-wrap"><div class="text-center" style="color:var(--text-on-primary)"><svg viewBox="0 0 24 24" width="48" height="48" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="opacity:.9" aria-hidden="true"><path d="M3 9l1.5-5h15L21 9"/><path d="M3 9a3 3 0 0 0 6 0 3 3 0 0 0 6 0 3 3 0 0 0 6 0"/><path d="M5 12v8h14v-8"/><path d="M10 20v-5h4v5"/></svg></div></div>`;
             }
 
             window.initFocuz(tienda, productos);

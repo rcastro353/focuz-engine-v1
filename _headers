@@ -1,11 +1,32 @@
-/*
+/
+  Cache-Control: no-cache
+
+/index.html
+  Cache-Control: no-cache
+
+/admin
+  Cache-Control: no-cache
+
+/admin/
+  Cache-Control: no-cache
+
+/admin/index.html
   Cache-Control: no-cache
 
 /engine.js
-  Cache-Control: public, max-age=300, stale-while-revalidate=3600
+  Cache-Control: public, max-age=86400, stale-while-revalidate=604800
 
 /style.css
-  Cache-Control: public, max-age=300, stale-while-revalidate=3600
+  Cache-Control: public, max-age=86400, stale-while-revalidate=604800
 
 /preview.js
-  Cache-Control: public, max-age=300, stale-while-revalidate=3600
+  Cache-Control: public, max-age=86400, stale-while-revalidate=604800
+
+/admin/admin.js
+  Cache-Control: public, max-age=86400, stale-while-revalidate=604800
+
+/admin/admin.css
+  Cache-Control: public, max-age=86400, stale-while-revalidate=604800
+
+/admin/icon.svg
+  Cache-Control: public, max-age=604800, immutable

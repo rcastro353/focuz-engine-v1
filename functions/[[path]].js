@@ -2,7 +2,7 @@
 // 1. Open Graph enriquecido para bots de WhatsApp/Facebook/Telegram en /<tienda>
 // 2. PWA dinámica con logo y pantalla de carga propia en /admin/<tienda> y /<tienda>
 
-const BOT_RE = /WhatsApp|facebookexternalhit|Facebot|TelegramBot|Twitterbot|Discordbot|Slackbot|LinkedInBot/i;
+const BOT_RE = /WhatsApp|facebookexternalhit|Facebot|Meta-ExternalAgent|Instagram|TelegramBot|Twitterbot|Discordbot|Slackbot|LinkedInBot|Applebot|iMessage|Pinterest|Googlebot/i;
 
 function esc(str) {
   return String(str || '')
@@ -59,7 +59,9 @@ export async function onRequestGet({ request, env, next }) {
 
       const nombre = esc(tienda.nombre);
       const desc = esc(`Mira el catálogo de ${tienda.nombre} y haz tu pedido por WhatsApp`);
-      const imagen = esc(tienda.portada_url || tienda.favicon_url || '');
+      const imagenRaw = tienda.portada_url || tienda.favicon_url || '';
+      const imagen = esc(imagenRaw);
+      const imgType = imagenRaw.endsWith('.png') ? 'image/png' : (imagenRaw.endsWith('.jpg') || imagenRaw.endsWith('.jpeg') ? 'image/jpeg' : 'image/webp');
       const canonical = esc(url.href);
 
       const html = `<!doctype html>
@@ -73,7 +75,9 @@ export async function onRequestGet({ request, env, next }) {
   <meta property="og:title" content="${nombre}">
   <meta property="og:description" content="${desc}">
   <meta property="og:url" content="${canonical}">
-  ${imagen ? `<meta property="og:image" content="${imagen}">` : ''}
+  ${imagen ? `<meta property="og:image" content="${imagen}">
+  <meta property="og:image:type" content="${imgType}">
+  <meta property="og:image:alt" content="${nombre}">` : ''}
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="${nombre}">
   <meta name="twitter:description" content="${desc}">

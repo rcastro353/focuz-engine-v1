@@ -266,6 +266,11 @@ window.initFocuz = function(tienda, productosRows) {
     if (document.getElementById('dinamic-title')) {
         document.getElementById('dinamic-title').innerText = nombreTienda;
     }
+    const SVG_STORE = `<svg viewBox="0 0 24 24" width="48" height="48" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="opacity:.9" aria-hidden="true"><path d="M3 9l1.5-5h15L21 9"/><path d="M3 9a3 3 0 0 0 6 0 3 3 0 0 0 6 0 3 3 0 0 0 6 0"/><path d="M5 12v8h14v-8"/><path d="M10 20v-5h4v5"/></svg>`;
+    const SVG_FB = `<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M13.5 21v-7.5h2.5l.4-3h-2.9V8.6c0-.9.3-1.5 1.5-1.5h1.5V4.4c-.3 0-1.2-.1-2.3-.1-2.3 0-3.8 1.4-3.8 3.9v2.3H8v3h2.4V21h3.1Z"/></svg>`;
+    const SVG_IG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.5" cy="6.5" r="1" fill="currentColor" stroke="none"/></svg>`;
+    const SVG_TT = `<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M16.6 5.8A4.8 4.8 0 0 1 15.2 2h-3v13.2a2.6 2.6 0 1 1-1.8-2.5V9.6a5.6 5.6 0 1 0 4.8 5.6V8.5a7.8 7.8 0 0 0 4.6 1.5V7a4.9 4.9 0 0 1-3.2-1.2Z"/></svg>`;
+
     const heroEl = document.getElementById('hero');
     if (heroEl) {
         if (window.config.portada) {
@@ -275,7 +280,7 @@ window.initFocuz = function(tienda, productosRows) {
             heroEl.style.backgroundImage = `linear-gradient(135deg, ${colorPrincipal}, ${colorPrincipal}bb)`;
             heroEl.innerHTML = window.config.favicon
                 ? `<div class="hero-fallback-wrap"><img src="${window.escapeHtml(window.config.favicon)}" class="hero-fallback-logo" alt="${window.escapeHtml(nombreTienda)}"></div>`
-                : `<div class="hero-fallback-wrap"><div class="text-center" style="color:var(--text-on-primary)"><i class="fas fa-store fa-3x" style="opacity:.9"></i></div></div>`;
+                : `<div class="hero-fallback-wrap"><div class="text-center" style="color:var(--text-on-primary)">${SVG_STORE}</div></div>`;
         }
     }
     if (document.getElementById('favicon') && window.config.favicon) {
@@ -283,9 +288,9 @@ window.initFocuz = function(tienda, productosRows) {
     }
 
     let socHTML = '';
-    if (window.config.facebook) socHTML += `<a href="${window.escapeHtml(window.config.facebook)}" target="_blank" rel="noopener"><i class="fab fa-facebook"></i></a>`;
-    if (window.config.instagram) socHTML += `<a href="${window.escapeHtml(window.config.instagram)}" target="_blank" rel="noopener"><i class="fab fa-instagram"></i></a>`;
-    if (window.config.tiktok) socHTML += `<a href="${window.escapeHtml(window.config.tiktok)}" target="_blank" rel="noopener"><i class="fab fa-tiktok"></i></a>`;
+    if (window.config.facebook) socHTML += `<a href="${window.escapeHtml(window.config.facebook)}" target="_blank" rel="noopener" aria-label="Facebook">${SVG_FB}</a>`;
+    if (window.config.instagram) socHTML += `<a href="${window.escapeHtml(window.config.instagram)}" target="_blank" rel="noopener" aria-label="Instagram">${SVG_IG}</a>`;
+    if (window.config.tiktok) socHTML += `<a href="${window.escapeHtml(window.config.tiktok)}" target="_blank" rel="noopener" aria-label="TikTok">${SVG_TT}</a>`;
     if (document.getElementById('socials')) {
         document.getElementById('socials').innerHTML = socHTML;
     }
@@ -636,8 +641,8 @@ window.actualizarCarrito = function() {
                         <div class="fw-bold small mb-2">${window.formatearMoneda(i.p * i.cant)}</div>
                         <div class="d-flex align-items-center gap-1 justify-content-end">
                             <button class="btn btn-sm btn-outline-secondary rounded-pill px-2" onclick="window.cambiarCant(${idx}, -1)">−</button>
-                            <button class="btn btn-sm text-danger px-2" onclick="window.borrarItem(${idx})">
-                                <i class="fas fa-trash-alt"></i>
+                            <button class="btn btn-sm text-danger px-2" onclick="window.borrarItem(${idx})" aria-label="Eliminar">
+                                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6M14 11v6"/></svg>
                             </button>
                             <button class="btn btn-sm btn-outline-secondary rounded-pill px-2" onclick="window.cambiarCant(${idx}, 1)" ${limiteAlcanzado ? 'disabled' : ''}>+</button>
                         </div>
