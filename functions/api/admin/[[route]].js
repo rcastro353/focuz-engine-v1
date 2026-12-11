@@ -582,6 +582,65 @@ export async function onRequest({ request, params, env }) {
       return json({ ok: true, visible });
     }
 
+    // Reordenar productos (intercambiar posición de 2 grupos enumerando columna orden en D1)
+    if (path === 'productos/reordenar' && method === 'POST') {
+      const body = await request.json().catch(() => ({}));
+      const tiendaId = await resolveTiendaId(body.tienda_id);
+      if (!tiendaId) return json({ ok: false, error: 'Tienda no encontrada' }, 404);
+
+      const idsA = Array.isArray(body.ids_a) ? body.ids_a.map(String).filter(Boolean) : [];
+      const idsB = Array.isArray(body.ids_b) ? body.ids_b.map(String).filter(Boolean) : [];
+      if (!idsA.length || !idsB.length) {
+        return json({ ok: false, error: 'Datos de orden inválidos' }, 400);
+      }
+
+      const res = await env.DB.prepare(
+        `SELECT id, nombre, orden FROM productos
+         WHERE tienda_id = ? AND eliminado_en IS NULL
+         ORDER BY orden DESC, creado_en DESC, id DESC`
+      ).bind(tiendaId).all();
+      const rows = res.results || [];
+
+      const groupMap = new Map();
+      for (const r of rows) {
+        const key = String(r.nombre || '').trim().toLowerCase();
+        if (!groupMap.has(key)) groupMap.set(key, []);
+        groupMap.get(key).push(r);
+      }
+      const grupos = [...groupMap.values()];
+      const setA = new Set(idsA);
+      const setB = new Set(idsB);
+      const idxA = grupos.findIndex(g => g.some(r => setA.has(String(r.id))));
+      const idxB = grupos.findIndex(g => g.some(r => setB.has(String(r.id))));
+
+      if (idxA === -1 || idxB === -1 || idxA === idxB) {
+        return json({ ok: false, error: 'No se pudieron encontrar los productos a mover.' }, 400);
+      }
+
+      [grupos[idxA], grupos[idxB]] = [grupos[idxB], grupos[idxA]];
+
+      const stmts = [];
+      const ordenById = {};
+      const total = grupos.length;
+      for (let i = 0; i < total; i++) {
+        const nuevoOrden = total - i;
+        for (const r of grupos[i]) {
+          ordenById[r.id] = nuevoOrden;
+          if (Number(r.orden) !== nuevoOrden) {
+            stmts.push(
+              env.DB.prepare('UPDATE productos SET orden = ? WHERE id = ? AND tienda_id = ?')
+                .bind(nuevoOrden, r.id, tiendaId)
+            );
+          }
+        }
+      }
+      for (let i = 0; i < stmts.length; i += 100) {
+        await env.DB.batch(stmts.slice(i, i + 100));
+      }
+
+      return json({ ok: true, orden: ordenById });
+    }
+
     // Enviar selección múltiple (o grupo) a papelera (7 días)
     if (path === 'productos/bulk-delete' && method === 'POST') {
       const body = await request.json();

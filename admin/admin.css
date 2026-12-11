@@ -261,6 +261,14 @@ button { cursor: pointer; }
 .prod-nombre { font-weight: 800; font-size: 15px; color: var(--texto); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .prod-sub { font-size: 13px; color: var(--suave); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .prod-right { display: flex; flex-direction: column; align-items: flex-end; gap: 10px; flex-shrink: 0; }
+.prod-top-right { display: flex; align-items: center; justify-content: flex-end; gap: 6px; }
+.prod-orden-btns { display: inline-flex; align-items: center; gap: 3px; }
+.btn-ico-orden {
+  width: 26px; height: 26px; border: 1px solid #e4e7ec; background: #f8fafc; padding: 0;
+  display: grid; place-items: center; color: #475467; border-radius: 7px;
+}
+.btn-ico-orden:active { background: #e4e7ec; }
+.btn-ico-orden:disabled { opacity: 0.25; cursor: default; pointer-events: none; }
 .prod-precio { font-size: 15px; font-weight: 800; color: var(--texto); white-space: nowrap; }
 .prod-precio .precio-tachado {
   text-decoration: line-through; text-decoration-thickness: 1px;

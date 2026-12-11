@@ -8,6 +8,8 @@
   const SVG_EDIT = `<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z"/></svg>`;
   const SVG_WPP = `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.5 8.5 0 0 1-12.4 7.55L3 21l1.95-5.6A8.5 8.5 0 1 1 21 11.5Z"/></svg>`;
   const SVG_CAM = `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>`;
+  const SVG_UP = `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5"/><path d="m5 12 7-7 7 7"/></svg>`;
+  const SVG_DOWN = `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14"/><path d="m19 12-7 7-7-7"/></svg>`;
 
   const state = {
     user: null,
@@ -31,6 +33,7 @@
     assetKind: 'logo',
     pagoCapturaUrl: '',
     subiendoFotos: 0,
+    reordenando: false,
     deferredPrompt: null,
     toastTimer: null
   };
@@ -394,18 +397,21 @@
     pintarListaProductos();
   }
 
-  function pintarListaProductos() {
+  function obtenerGruposFiltrados() {
     const palabras = norm($('inputBuscar').value || '').trim().split(/\s+/).filter(Boolean);
     const cat = $('selectFiltroCategoria').value || 'TODAS';
-    const usaStock = state.tienda?.limites?.stock;
-
-    const grupos = agruparProductos(state.productos).filter(g => {
+    return agruparProductos(state.productos).filter(g => {
       const okCat = cat === 'TODAS' || g.rows.some(r => r.categoria === cat);
       if (!okCat) return false;
       if (!palabras.length) return true;
       const texto = norm(g.rows.map(r => `${r.nombre} ${r.descripcion} ${r.categoria} ${r.variante} ${r.codigo}`).join(' '));
       return palabras.every(w => texto.includes(w));
     });
+  }
+
+  function pintarListaProductos() {
+    const usaStock = state.tienda?.limites?.stock;
+    const grupos = obtenerGruposFiltrados();
 
     const cont = $('listaProductos');
     if (!grupos.length) {
@@ -413,7 +419,7 @@
       return;
     }
 
-    cont.innerHTML = grupos.map(g => {
+    cont.innerHTML = grupos.map((g, idx) => {
       const p = g.padre;
       const pPrecio = g.comprables[0] || p;
       const tieneDesc = Number(pPrecio.precio_descuento) > 0 && Number(pPrecio.precio_descuento) < Number(pPrecio.precio);
@@ -423,6 +429,8 @@
       if (g.tieneVariantes) subParts.push(`${g.comprables.length} variantes`);
       else if (p.codigo) subParts.push(p.codigo);
       if (p.categoria) subParts.push(p.categoria);
+      const disUp = idx === 0 || state.reordenando ? 'disabled' : '';
+      const disDown = idx === grupos.length - 1 || state.reordenando ? 'disabled' : '';
 
       return `
         <div class="prod-row ${g.visible ? '' : 'oculto-web'}" data-grupo="${esc(g.nombre)}">
@@ -434,8 +442,14 @@
             ${usaStock ? `<span class="stock-mini ${g.stockTotal <= 0 ? 'cero' : ''}">Stock: ${g.stockTotal}</span>` : ''}
           </div>
           <div class="prod-right">
-            <div class="prod-precio">
-              ${tieneDesc ? `<span class="precio-tachado">${fmtMoney(pPrecio.precio)}</span>` : ''}${fmtMoney(precioFinal)}
+            <div class="prod-top-right">
+              <div class="prod-orden-btns">
+                <button type="button" class="btn-ico-orden btn-orden-up" data-grupo="${esc(g.nombre)}" title="Subir" aria-label="Subir" ${disUp}>${SVG_UP}</button>
+                <button type="button" class="btn-ico-orden btn-orden-down" data-grupo="${esc(g.nombre)}" title="Bajar" aria-label="Bajar" ${disDown}>${SVG_DOWN}</button>
+              </div>
+              <div class="prod-precio">
+                ${tieneDesc ? `<span class="precio-tachado">${fmtMoney(pPrecio.precio)}</span>` : ''}${fmtMoney(precioFinal)}
+              </div>
             </div>
             <div class="prod-icons">
               <button type="button" class="btn-ico-fila btn-toggle-vis ${g.visible ? 'ojo-activo' : 'ojo-oculto'}" data-grupo="${esc(g.nombre)}" data-vis="${g.visible ? 1 : 0}" title="${g.visible ? 'Ocultar' : 'Mostrar'}">
@@ -1147,8 +1161,44 @@
       finally { btn.disabled = false; }
     });
 
-    // Acciones en lista de productos (ojito, basurero SIN confirmación, editar)
+    // Acciones en lista de productos (orden ↑/↓, ojito, basurero SIN confirmación, editar)
     $('listaProductos').addEventListener('click', async (e) => {
+      const btnOrden = e.target.closest('.btn-orden-up, .btn-orden-down');
+      if (btnOrden) {
+        if (btnOrden.disabled || state.reordenando) return;
+        const visibles = obtenerGruposFiltrados();
+        const idx = visibles.findIndex(x => x.nombre === btnOrden.dataset.grupo);
+        const dir = btnOrden.classList.contains('btn-orden-up') ? -1 : 1;
+        const targetIdx = idx + dir;
+        if (idx === -1 || targetIdx < 0 || targetIdx >= visibles.length) return;
+
+        const gActual = visibles[idx];
+        const gVecino = visibles[targetIdx];
+        state.reordenando = true;
+        pintarListaProductos();
+        try {
+          const data = await api('/api/admin/productos/reordenar', {
+            method: 'POST',
+            body: JSON.stringify({
+              tienda_id: state.tienda.id,
+              ids_a: gActual.ids,
+              ids_b: gVecino.ids
+            })
+          });
+          if (data?.orden) {
+            state.productos.forEach(p => {
+              if (data.orden[p.id] !== undefined) p.orden = data.orden[p.id];
+            });
+            state.productos.sort((a, b) => Number(b.orden || 0) - Number(a.orden || 0));
+          }
+        } catch (err) {
+          toast(err.message);
+        } finally {
+          state.reordenando = false;
+          pintarListaProductos();
+        }
+        return;
+      }
       const grupos = agruparProductos(state.productos);
       const chk = e.target.closest('.prod-check');
       if (chk) {
